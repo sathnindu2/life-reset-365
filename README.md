@@ -4,7 +4,7 @@ A personal iPhone app for A/L study, projects, business, fitness and daily habit
 
 ## Status
 
-Version 0.1 covers Phases 1 to 3 of the plan, plus basic tracking and XP. **The Swift code has not been compiled yet.** It was written on Linux, where Apple's tools don't run. The first GitHub build will show whether anything needs fixing.
+Version 0.1 covers Phases 1 to 3 of the plan, plus basic tracking and XP. It compiles, its 28 engine tests pass, and it opens in the iPhone simulator. The screens after the first one have not been tested by hand yet.
 
 ## Build it without a Mac
 
@@ -20,7 +20,7 @@ The `.ipa` is unsigned. iPhones only run signed apps, so it still needs one of t
 | Who | Anyone | Legal adults |
 | Install with | A sideloading app such as SideStore | TestFlight |
 | Refresh | Every 7 days | New build every 90 days |
-| iPhone only | iOS 27, or a computer once on iOS 18–26 | Yes |
+| Computer needed | Windows or Mac, except on iOS 27 | No |
 
 TestFlight needs a signing step that is not in the workflow yet.
 
