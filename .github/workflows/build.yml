@@ -1,0 +1,76 @@
+name: Build app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      BUNDLE_ID: com.lifereset365.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the planning engine
+        run: swift test --package-path Core
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project LifeReset365.xcodeproj -scheme LifeReset365 -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO build | tee build-sim.log | grep -E "error:|warning: unre|BUILD" || { grep -E "error:" build-sim.log; exit 1; }
+
+      - name: Launch it and take a screenshot
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          groups = json.load(sys.stdin)['devices']
+          phones = [d['udid'] for name in sorted(groups) if 'iOS' in name for d in groups[name] if d['name'].startswith('iPhone')]
+          print(phones[-1])")
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" build/sim/Build/Products/Debug-iphonesimulator/LifeReset365.app
+          xcrun simctl launch "$DEVICE" "$BUNDLE_ID"
+          sleep 12
+          xcrun simctl io "$DEVICE" screenshot first-launch.png
+          # Fails the build if the app crashed on launch.
+          xcrun simctl spawn "$DEVICE" launchctl list | grep "$BUNDLE_ID"
+
+      - name: Build for iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -project LifeReset365.xcodeproj -scheme LifeReset365 -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO build | tee build-device.log | grep -E "error:|BUILD" || { grep -E "error:" build-device.log; exit 1; }
+          mkdir Payload
+          cp -R build/device/Build/Products/Release-iphoneos/LifeReset365.app Payload/
+          zip -qry LifeReset365.ipa Payload
+
+      - name: Keep the screenshot and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-report
+          path: |
+            first-launch.png
+            build-*.log
+
+      - name: Publish the app file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" LifeReset365.ipa --title "Build ${{ github.run_number }}" \
+            --notes "Unsigned app file for sideloading." --target "$GITHUB_SHA"

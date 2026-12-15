@@ -1,0 +1,86 @@
+import Foundation
+import LifeResetCore
+import SwiftData
+import UserNotifications
+
+/// Local notifications only. Nothing leaves the phone.
+@MainActor
+enum Reminders {
+
+    static func requestPermission() async -> Bool {
+        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+    }
+
+    /// Clears everything pending and adds it again from the database.
+    static func rebuild(in context: ModelContext) {
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        let profile = Records.profile(in: context)
+        guard profile.remindersOn, profile.onboardingDone else { return }
+
+        var requests: [UNNotificationRequest] = []
+
+        requests.append(daily("plan", at: profile.planningReminder, title: "Plan tomorrow",
+                              body: "Your study, project and class details are already filled in."))
+        requests.append(daily("winddown", at: profile.bedtime - 30, title: "Time to wind down",
+                              body: "Bedtime is \(DayTime.text(profile.bedtime)). Put the phone away after this."))
+        requests.append(daily("morning", at: profile.wake + 10, title: "Good morning",
+                              body: "Log last night's sleep and check today's plan."))
+        if profile.waterReminders {
+            for hour in [10, 13, 16, 18] {
+                requests.append(daily("water-\(hour)", at: hour * 60, title: "Water",
+                                      body: "Have a glass and log it."))
+            }
+        }
+
+        let today = Date.now.startOfDay
+        for day in [today, today.adding(days: 1)] {
+            for task in Records.tasks(on: day, in: context)
+            where task.status == .planned && task.isTrackable && task.part == 1 {
+                if let request = once("task-\(task.uid)", at: task.startDate().addingTimeInterval(-300),
+                                      title: task.title, body: "Starts at \(DayTime.text(task.start)).") {
+                    requests.append(request)
+                }
+            }
+        }
+
+        for project in Records.all(Project.self, in: context).filter({ !$0.isDone })
+            .sorted(by: { $0.deadline < $1.deadline }).prefix(6) {
+            let left = project.deadline.days(since: today)
+            for offset in ProjectPlanner.alertOffsets(daysUntilDeadline: left) {
+                let when = project.deadline.startOfDay.adding(days: -offset).addingTimeInterval(8 * 3600)
+                let due = offset == 0 ? "today" : offset == 1 ? "tomorrow" : "in \(offset) days"
+                if let request = once("project-\(project.uid)-\(offset)", at: when,
+                                      title: "\(project.title) is due \(due)",
+                                      body: "\(DayTime.duration(project.remainingMinutes)) of work left.") {
+                    requests.append(request)
+                }
+            }
+        }
+
+        // iOS keeps at most 64 pending notifications per app.
+        for request in requests.prefix(60) { center.add(request) }
+    }
+
+    private static func content(_ title: String, _ body: String) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        return content
+    }
+
+    private static func daily(_ id: String, at minutes: Int, title: String, body: String) -> UNNotificationRequest {
+        let time = ((minutes % DayTime.day) + DayTime.day) % DayTime.day
+        let parts = DateComponents(hour: time / 60, minute: time % 60)
+        return UNNotificationRequest(identifier: id, content: content(title, body),
+                                     trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: true))
+    }
+
+    private static func once(_ id: String, at date: Date, title: String, body: String) -> UNNotificationRequest? {
+        guard date > .now else { return nil }
+        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        return UNNotificationRequest(identifier: id, content: content(title, body),
+                                     trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
+    }
+}
