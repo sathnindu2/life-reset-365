@@ -12,6 +12,7 @@ struct StudyView: View {
         NavigationStack {
             Page {
                 summary
+                AcademicTools()
                 revisions
                 ForEach(subjects) { subject in
                     NavigationLink(value: subject) { SubjectCard(subject: subject, profile: profiles.first) }
@@ -19,7 +20,7 @@ struct StudyView: View {
                 }
                 StudyHoursChart(sessions: sessions.filter { $0.category.isAcademic })
             }
-            .navigationTitle("Study")
+            .navigationTitle("Academics")
             .navigationDestination(for: Subject.self) { SubjectView(subject: $0) }
             .navigationDestination(for: SyllabusTopic.self) { TopicView(topic: $0) }
         }
@@ -186,6 +187,20 @@ struct SubjectView: View {
                 .listRowBackground(Theme.card)
             }
 
+            Section {
+                NavigationLink { SubjectAssessmentView(subject: subject) } label: {
+                    Label("Assessment: understanding, marks, weak areas", systemImage: "list.clipboard")
+                }
+                let counts = Dictionary(grouping: subject.topics) { $0.status }.mapValues { $0.count }
+                if !subject.topics.isEmpty {
+                    Text(TopicStatus.allCases.compactMap { status in
+                        counts[status].map { "\($0) \(status.label.lowercased())" }
+                    }.joined(separator: ", "))
+                    .secondaryText()
+                }
+            }
+            .listRowBackground(Theme.card)
+
             ForEach(subject.sortedUnits) { unit in
                 Section(unit.title) {
                     ForEach(unit.sortedTopics) { topic in TopicRow(topic: topic) }
@@ -227,7 +242,7 @@ struct SubjectView: View {
     }
 
     private var papers: some View {
-        Section("Past papers") {
+        Section("Papers and mocks") {
             let sorted = subject.papers.sorted { $0.date > $1.date }
             if sorted.count >= 2 {
                 Chart(sorted) { paper in
@@ -240,7 +255,7 @@ struct SubjectView: View {
             ForEach(sorted) { paper in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(paper.title)
+                        Text(paper.kind == .pastPaper ? paper.title : "\(paper.kind.label): \(paper.title)")
                         Spacer()
                         Text("\(Int(paper.percent.rounded()))%").font(.headline).monospacedDigit()
                     }
@@ -288,23 +303,32 @@ private struct TopicRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Button {
-                TaskActions.setCompleted(topic, !topic.isCompleted, in: context)
+            Menu {
+                ForEach(TopicStatus.allCases) { status in
+                    Button(status.label, systemImage: status.icon) {
+                        TaskActions.setStatus(topic, status, in: context)
+                    }
+                }
             } label: {
-                Image(systemName: topic.isCompleted ? "checkmark.circle.fill" : "circle")
+                Image(systemName: topic.status.icon)
                     .font(.title3)
-                    .foregroundStyle(topic.isCompleted ? Theme.green : Theme.secondary)
+                    .foregroundStyle(TopicStatusStyle.color(topic.status))
                     .frame(width: 32, height: 36)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(topic.isCompleted ? "Mark \(topic.title) as not done" : "Mark \(topic.title) as done")
+            .accessibilityLabel("\(topic.title), \(topic.status.label). Change status")
 
             NavigationLink(value: topic) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(topic.title)
-                    if let next = topic.nextRevision {
-                        Text("Revision \(next.dueText)").secondaryText()
+                    HStack(spacing: 6) {
+                        Text(topic.status.label)
+                        if let next = topic.nextRevision, topic.isCompleted {
+                            Text("· revision \(next.dueText)")
+                        }
+                        if !topic.isImported { Text("· added by you") }
                     }
+                    .font(.caption)
+                    .foregroundStyle(Theme.secondary)
                 }
             }
         }
@@ -322,10 +346,14 @@ struct TopicView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Completed", isOn: Binding(
-                    get: { topic.isCompleted },
-                    set: { TaskActions.setCompleted(topic, $0, in: context) }))
+                Picker("Status", selection: Binding(
+                    get: { topic.status },
+                    set: { TaskActions.setStatus(topic, $0, in: context) })) {
+                    ForEach(TopicStatus.allCases) { Text($0.label).tag($0) }
+                }
                 Button("Start a focus session", systemImage: "timer") { isFocusing = true }
+            } footer: {
+                Text(topic.isImported ? "From the syllabus you pasted." : "Added by you, not from a pasted syllabus.")
             }
             Section("How it's going") {
                 RatingPicker(title: "Understanding", value: $topic.understanding, low: "Lost", high: "Could teach it")
@@ -337,7 +365,10 @@ struct TopicView: View {
                 LabeledContent("Times revised", value: "\(topic.timesRevised)")
                 if topic.isCompleted {
                     LabeledContent("Next revision", value: dateText(topic.nextRevision))
-                    Button("I revised this today") { TaskActions.markRevised(topic, in: context) }
+                    if topic.accuracy >= 0 {
+                        LabeledContent("Last revision score", value: "\(Int(topic.accuracy))%")
+                    }
+                    RevisionScoreRow(topic: topic)
                 } else {
                     Text("Revision dates start once the topic is completed.").secondaryText()
                 }
@@ -393,5 +424,64 @@ struct TopicView: View {
         context.insert(item)
         item.topic = topic
         try? context.save()
+    }
+}
+
+enum TopicStatusStyle {
+    static func color(_ status: TopicStatus) -> Color {
+        switch status {
+        case .notStarted: return Theme.secondary
+        case .learning: return Theme.blue
+        case .completed: return Theme.green
+        case .needsRevision: return Theme.amber
+        case .strong: return Theme.purple
+        }
+    }
+}
+
+/// Marks a revision done, with an optional self-marked score.
+private struct RevisionScoreRow: View {
+    @Environment(\.modelContext) private var context
+    var topic: SyllabusTopic
+    @State private var score: Double = 70
+    @State private var addsScore = false
+
+    var body: some View {
+        Toggle("Record how well it went", isOn: $addsScore)
+        if addsScore {
+            VStack(alignment: .leading) {
+                Text("Score: \(Int(score))%")
+                Slider(value: $score, in: 0...100, step: 5)
+            }
+        }
+        Button("I revised this today") {
+            TaskActions.markRevised(topic, score: addsScore ? score : nil, in: context)
+        }
+    }
+}
+
+/// Shortcuts at the top of Academics.
+struct AcademicTools: View {
+    @State private var isTiming = false
+    @State private var isLogging = false
+
+    var body: some View {
+        Card {
+            HStack(spacing: 10) {
+                Button { isTiming = true } label: {
+                    Label("Study timer", systemImage: "timer").frame(maxWidth: .infinity, minHeight: 40)
+                }
+                Button { isLogging = true } label: {
+                    Label("Log time", systemImage: "square.and.pencil").frame(maxWidth: .infinity, minHeight: 40)
+                }
+            }
+            .buttonStyle(.bordered)
+            NavigationLink { StudyHoursView() } label: { Label("Study-hour challenge", systemImage: "hourglass") }
+            NavigationLink { ExamsView() } label: { Label("Past papers and mock exams", systemImage: "doc.text.fill") }
+            NavigationLink { ReadinessView() } label: { Label("District Rank readiness", systemImage: "chart.line.uptrend.xyaxis") }
+            NavigationLink { StudySessionsView() } label: { Label("Session history", systemImage: "clock.arrow.circlepath") }
+        }
+        .fullScreenCover(isPresented: $isTiming) { StudyTimerStart() }
+        .sheet(isPresented: $isLogging) { ManualStudyEditor() }
     }
 }

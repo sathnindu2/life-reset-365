@@ -71,6 +71,7 @@ struct SyllabusImportView: View {
             var nextTopic = (unit.topics.map { $0.order }.max() ?? -1) + 1
             for entry in item.topics where !names.contains(entry.title.lowercased()) {
                 let topic = SyllabusTopic(title: entry.title, order: nextTopic)
+                topic.isImported = true
                 nextTopic += 1
                 names.insert(entry.title.lowercased())
                 context.insert(topic)
@@ -90,37 +91,70 @@ struct SyllabusImportView: View {
 struct PastPaperEditor: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    var subject: Subject
+    @Query(sort: \Subject.order) private var subjects: [Subject]
+    @State private var subject: Subject?
+    @State private var kind: PaperKind
     @State private var title = ""
+    @State private var year = Calendar.current.component(.year, from: .now) - 1
+    @State private var paperType = "Paper I"
     @State private var date = Date.now
     @State private var marks: Double?
     @State private var outOf: Double? = 100
-    @State private var minutes = 120
+    @State private var minutes = 180
+    @State private var questionsDone = 0
+    @State private var questionsTotal = 0
     @State private var weakAreas = ""
+    @State private var mistakes = ""
+    @State private var ranOutOfTime = false
     @State private var weakTopics: Set<UUID> = []
 
+    init(subject: Subject? = nil, kind: PaperKind = .pastPaper) {
+        _subject = State(initialValue: subject)
+        _kind = State(initialValue: kind)
+    }
+
     private var isValid: Bool {
-        guard let marks, let outOf else { return false }
-        return !title.isEmpty && outOf > 0 && marks >= 0 && marks <= outOf
+        guard let marks, let outOf, subject != nil else { return false }
+        return outOf > 0 && marks >= 0 && marks <= outOf
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Paper, e.g. 2023 Paper I", text: $title)
-                    DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
+                    Picker("Subject", selection: $subject) {
+                        Text("Choose").tag(Subject?.none)
+                        ForEach(subjects) { Text($0.name).tag(Subject?.some($0)) }
+                    }
+                    Picker("Type", selection: $kind) {
+                        ForEach(PaperKind.allCases) { Text($0.label).tag($0) }
+                    }
+                    if kind == .pastPaper {
+                        Stepper("Exam year: \(String(year))", value: $year, in: 1990...2030)
+                    } else {
+                        TextField("Name, e.g. Term 2 mock", text: $title)
+                    }
+                    Picker("Paper", selection: $paperType) {
+                        ForEach(["Paper I", "Paper II", "MCQ", "Structured", "Essay", "Full paper"], id: \.self) { Text($0).tag($0) }
+                    }
+                    DatePicker("Date sat", selection: $date, in: ...Date.now, displayedComponents: .date)
+                }
+                Section("Result") {
                     HStack {
                         TextField("Marks", value: $marks, format: .number).keyboardType(.decimalPad)
                         Text("out of")
                         TextField("Total", value: $outOf, format: .number).keyboardType(.decimalPad)
                     }
                     DurationStepper(title: "Time taken", minutes: $minutes, range: 5...300, step: 5)
+                    Stepper("Questions done: \(questionsDone)", value: $questionsDone, in: 0...200)
+                    Stepper("Questions in paper: \(questionsTotal)", value: $questionsTotal, in: 0...200)
+                    Toggle("Ran out of time", isOn: $ranOutOfTime)
                 }
-                Section("Weak areas") {
-                    TextField("What lost you marks?", text: $weakAreas, axis: .vertical)
+                Section("What went wrong") {
+                    TextField("Mistakes you made", text: $mistakes, axis: .vertical)
+                    TextField("Weak areas", text: $weakAreas, axis: .vertical)
                 }
-                if !subject.topics.isEmpty {
+                if let subject, !subject.topics.isEmpty {
                     Section {
                         ForEach(subject.topics) { topic in
                             Button {
@@ -135,14 +169,14 @@ struct PastPaperEditor: View {
                             .foregroundStyle(.primary)
                         }
                     } header: {
-                        Text("Topics with mistakes")
+                        Text("Weak topics")
                     } footer: {
-                        Text("These come back for revision sooner.")
+                        Text("These come back for revision sooner and are offered in your next plans.")
                     }
                 }
             }
             .themedForm()
-            .navigationTitle("Past paper")
+            .navigationTitle(kind.label)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -152,18 +186,29 @@ struct PastPaperEditor: View {
     }
 
     private func save() {
-        guard let marks, let outOf else { return }
-        let paper = PastPaper(title: title, date: date, marks: marks, outOf: outOf, minutes: minutes, weakAreas: weakAreas)
+        guard let marks, let outOf, let subject else { return }
+        let name = kind == .pastPaper ? "\(year) \(paperType)" : (title.isEmpty ? "\(kind.label) \(paperType)" : title)
+        let paper = PastPaper(title: name, date: date, marks: marks, outOf: outOf, minutes: minutes, weakAreas: weakAreas)
+        paper.kindRaw = kind.rawValue
+        paper.year = kind == .pastPaper ? year : 0
+        paper.paperType = paperType
+        paper.questionsDone = questionsDone
+        paper.questionsTotal = questionsTotal
+        paper.mistakes = mistakes
+        paper.ranOutOfTime = ranOutOfTime
+        paper.weakTopicIDs = Array(weakTopics)
         context.insert(paper)
         paper.subject = subject
         let exam = Records.profile(in: context).daysToExam
         for topic in subject.topics where weakTopics.contains(topic.uid) {
             topic.hadMistakes = true
+            topic.mistakesSince = date
             if topic.isCompleted {
+                topic.statusRaw = TopicStatus.needsRevision.rawValue
                 topic.scheduleRevision(from: topic.lastRevised ?? topic.completedAt ?? .now, daysToExam: exam)
             }
         }
-        XP.award(.pastPaper, key: "paper-\(paper.uid)", note: "\(subject.name): \(title)", date: date, in: context)
+        XP.award(.pastPaper, key: "paper-\(paper.uid)", note: "\(subject.name): \(name)", date: date, in: context)
         try? context.save()
         dismiss()
     }

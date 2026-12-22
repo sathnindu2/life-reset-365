@@ -13,6 +13,20 @@ extension Date {
         Calendar.current.dateComponents([.day], from: other.startOfDay, to: startOfDay).day ?? 0
     }
 
+    /// Monday of this date's week.
+    var startOfWeek: Date {
+        var calendar = Calendar.current
+        calendar.firstWeekday = 2
+        return calendar.dateInterval(of: .weekOfYear, for: self)?.start ?? startOfDay
+    }
+
+    var startOfMonth: Date {
+        Calendar.current.dateInterval(of: .month, for: self)?.start ?? startOfDay
+    }
+
+    /// Whole days since 1 January 2001, for streak counting.
+    var dayIndex: Int { days(since: Date(timeIntervalSinceReferenceDate: 0)) }
+
     var minutesIntoDay: Int {
         let parts = Calendar.current.dateComponents([.hour, .minute], from: self)
         return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)

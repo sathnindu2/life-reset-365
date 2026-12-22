@@ -20,8 +20,8 @@ enum Reminders {
 
         var requests: [UNNotificationRequest] = []
 
-        requests.append(daily("plan", at: profile.planningReminder, title: "Plan tomorrow",
-                              body: "Your study, project and class details are already filled in."))
+        requests.append(daily("plan", at: profile.planningReminder, title: "Review today, plan tomorrow",
+                              body: "A short evening review, then tomorrow's plan. Most answers are already filled in."))
         requests.append(daily("winddown", at: profile.bedtime - 30, title: "Time to wind down",
                               body: "Bedtime is \(DayTime.text(profile.bedtime)). Put the phone away after this."))
         requests.append(daily("morning", at: profile.wake + 10, title: "Good morning",
@@ -30,6 +30,28 @@ enum Reminders {
             for hour in [10, 13, 16, 18] {
                 requests.append(daily("water-\(hour)", at: hour * 60, title: "Water",
                                       body: "Have a glass and log it."))
+            }
+        }
+
+        for habit in Records.all(Habit.self, in: context) where habit.reminder >= 0 {
+            requests.append(daily("habit-\(habit.uid?.uuidString ?? habit.title)", at: habit.reminder, title: habit.title,
+                                  body: "Tick it off in Lifestyle when it's done."))
+        }
+        if profile.reviewReminders {
+            requests.append(UNNotificationRequest(
+                identifier: "weekly-review", content: content("Weekly review", "See how the week went and what to focus on next."),
+                trigger: UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: 19, minute: 0, weekday: 1), repeats: true)))
+            requests.append(UNNotificationRequest(
+                identifier: "monthly-review", content: content("Monthly review", "Check last month against your roadmap."),
+                trigger: UNCalendarNotificationTrigger(dateMatching: DateComponents(day: 1, hour: 19, minute: 0), repeats: true)))
+        }
+        for goal in Records.all(LongTermGoal.self, in: context) where goal.status == .active {
+            for milestone in goal.milestones where !milestone.isDone && milestone.due < Date.now.adding(days: 14) {
+                let when = milestone.due.startOfDay.adding(days: -1).addingTimeInterval(18 * 3600)
+                if let request = once("milestone-\(milestone.uid)", at: when, title: "Goal step due tomorrow",
+                                      body: "\(milestone.title) (\(goal.title))") {
+                    requests.append(request)
+                }
             }
         }
 

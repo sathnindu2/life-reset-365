@@ -9,7 +9,7 @@ struct OnboardingView: View {
     @Bindable var profile: UserProfile
 
     private let titles = ["Welcome", "Your day", "Fixed commitments", "Your A/L subjects",
-                          "Fitness", "Business", "Habits and focus", "Ready"]
+                          "Fitness", "Business", "Personal development", "Ready"]
 
     private var step: Int { min(max(profile.onboardingStep, 0), titles.count - 1) }
 
@@ -64,6 +64,7 @@ struct OnboardingView: View {
         }
         profile.startDate = Date.now.startOfDay
         profile.onboardingDone = true
+        Migration.createInitialRoadmap(in: context)
         try? context.save()
         Reminders.rebuild(in: context)
     }
@@ -79,6 +80,11 @@ private struct WelcomeStep: View {
             Section {
                 Text("A few questions first, so your plans fit your real life. You can stop at any point and carry on later.")
                     .secondaryText()
+            }
+            Section {
+                Label("Your setup is filled in: Combined Maths, Physics and ICT, the exam on 23 July 2028, a \(profile.ambition), \(profile.studyHourGoal.formatted()) study hours, gym \(profile.gymWeeklyTarget)× a week and \(profile.entertainmentMinutes) minutes of free time a day. Change anything here or later in Profile.",
+                      systemImage: "checkmark.seal")
+                    .font(.footnote)
             }
             Section("About you") {
                 TextField("Your name", text: $profile.name)
@@ -247,6 +253,7 @@ private struct SubjectSetupSection: View {
                 ForEach(["A", "B", "C", "S"], id: \.self) { Text($0).tag($0) }
             }
             RatingPicker(title: "How confident are you?", value: $subject.confidence, low: "Lost", high: "Very")
+            NavigationLink("Understanding, recent marks, weak areas") { SubjectAssessmentView(subject: subject) }
             Button(subject.topics.isEmpty ? "Paste syllabus" : "\(subject.topics.count) topics added. Paste more",
                    systemImage: "doc.on.clipboard", action: onImport)
         }
@@ -258,7 +265,12 @@ struct FitnessForm: View {
 
     var body: some View {
         Form {
-            Section("Training days") {
+            Section {
+                Stepper("Target: \(profile.gymWeeklyTarget) sessions a week", value: $profile.gymWeeklyTarget, in: 1...6)
+            } footer: {
+                Text("Four to six is plenty. Keep rest days for recovery.")
+            }
+            Section("Usual training days") {
                 WeekdayPicker(mask: $profile.gymWeekdays)
                 if Weekdays.count(profile.gymWeekdays) == 7 {
                     Text("Leave at least one day for recovery.").foregroundStyle(Theme.amber)
@@ -272,6 +284,13 @@ struct FitnessForm: View {
                         ForEach(["Gym", "Home", "Outdoors"], id: \.self) { Text($0).tag($0) }
                     }
                 }
+            }
+            Section("Experience") {
+                TextField("Gym experience, e.g. 6 months", text: $profile.gymExperience)
+                TextField("Current routine", text: $profile.currentRoutine, axis: .vertical)
+                TextField("Equipment you can use", text: $profile.equipment, axis: .vertical)
+                TextField("Exercises you like", text: $profile.exercisePreferences, axis: .vertical)
+                TextField("Recovery needs or injuries", text: $profile.recoveryNeeds, axis: .vertical)
             }
             Section("Goal") {
                 TextField("E.g. get stronger, build a routine", text: $profile.fitnessGoal, axis: .vertical)
@@ -319,6 +338,7 @@ private struct BusinessSection: View {
             }
             TextField("Main goal", text: $business.objective, axis: .vertical)
             TextField("Target for this month (optional)", text: $business.monthlyTarget)
+            Stepper("Time each week: \(business.weeklyHours) h", value: $business.weeklyHours, in: 0...40)
             Button("Remove", role: .destructive, action: onDelete)
         }
     }
@@ -330,6 +350,17 @@ private struct FocusHabitsStep: View {
     var body: some View {
         Form {
             DailyTargetsSections(profile: profile)
+            Section("What you want to develop") {
+                TextField("Skills to learn", text: $profile.skillsWanted, axis: .vertical)
+                TextField("Habits to build", text: $profile.habitsWanted, axis: .vertical)
+                TextField("Personal goals", text: $profile.personalGoals, axis: .vertical)
+                TextField("Areas to improve", text: $profile.improveAreas, axis: .vertical)
+                TextField("Self-care routine", text: $profile.selfCareRoutine, axis: .vertical)
+            }
+            Section("Free time") {
+                DurationStepper(title: "Allowance a day", minutes: $profile.entertainmentMinutes, range: 0...300, step: 15)
+                TextField("What you enjoy, e.g. games, films", text: $profile.entertainmentPreferences)
+            }
             Section("What gets in the way?") {
                 TextField("Main distractions, e.g. TikTok", text: $profile.distractions, axis: .vertical)
                 TextField("What you find hardest", text: $profile.challenges, axis: .vertical)

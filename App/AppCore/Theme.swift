@@ -22,6 +22,7 @@ enum Theme {
         case .fitness, .selfCare: return green
         case .personal: return Color(red: 0.95, green: 0.55, blue: 0.80)
         case .travel, .meal, .rest: return secondary
+        case .leisure: return Color(red: 0.35, green: 0.85, blue: 0.90)
         }
     }
 
@@ -40,6 +41,7 @@ enum Theme {
         case .travel: return "car.fill"
         case .meal: return "fork.knife"
         case .rest: return "cup.and.saucer.fill"
+        case .leisure: return "gamecontroller.fill"
         }
     }
 

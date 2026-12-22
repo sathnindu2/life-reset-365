@@ -11,16 +11,23 @@ struct ProgressTab: View {
     @Query private var profiles: [UserProfile]
 
     var body: some View {
-        NavigationStack {
-            Page {
-                character
-                scoreCard
-                stats
-                xpChart
-                roadmap
-                history
-            }
-            .navigationTitle("Progress")
+        Page {
+            character
+            moreLinks
+            scoreCard
+            stats
+            xpChart
+            roadmap
+            history
+        }
+        .navigationTitle("Character")
+    }
+
+    private var moreLinks: some View {
+        Card {
+            NavigationLink { AchievementsView() } label: { Label("Achievements", systemImage: "trophy.fill") }
+            NavigationLink { RewardsView() } label: { Label("Reward shop", systemImage: "gift.fill") }
+            NavigationLink { ReviewsView() } label: { Label("Weekly and monthly reviews", systemImage: "calendar.badge.checkmark") }
         }
     }
 

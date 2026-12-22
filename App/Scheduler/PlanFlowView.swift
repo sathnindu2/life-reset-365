@@ -23,10 +23,13 @@ struct PlanFlowView: View {
         NavigationStack {
             Group {
                 if let draft {
-                    DraftView(draft: draft, onBack: target.replan ? nil : { self.draft = nil }) { approved in
+                    DraftView(draft: draft, onBack: target.replan ? nil : { self.draft = nil },
+                              onRebuild: { self.draft = rebuild() }) { approved in
                         PlanBuilder.approve(approved, answers: target.replan ? nil : answers, in: context)
+                        Feedback.play(.complete)
                         dismiss()
                     }
+                    .id(draft.result.blocks.map { $0.id })
                 } else {
                     questions
                 }
@@ -67,6 +70,7 @@ struct PlanFlowView: View {
             projectSection
             QuickTaskSection(title: "Business tasks", placeholder: "E.g. reply to customers, film a reel",
                              category: .business, items: $answers.business)
+            if !answers.goalSteps.isEmpty { goalSection }
             gymSection
             appointmentSection
             QuickTaskSection(title: "Anything else", placeholder: "E.g. buy stationery",
@@ -74,6 +78,7 @@ struct PlanFlowView: View {
             Section("Looking after yourself") {
                 DurationStepper(title: "Skincare, hair, grooming", minutes: $answers.selfCareMinutes, range: 0...90, step: 5)
                 DurationStepper(title: "Reading or a new skill", minutes: $answers.readingMinutes, range: 0...120)
+                DurationStepper(title: "Free time", minutes: $answers.freeTimeMinutes, range: 0...240)
             }
         }
         .themedForm()
@@ -175,14 +180,46 @@ struct PlanFlowView: View {
         }
     }
 
+    private func rebuild() -> DraftPlan {
+        target.replan ? PlanBuilder.replanToday(in: context)
+            : PlanBuilder.draft(for: target.day, answers: answers, in: context)
+    }
+
+    private var goalSection: some View {
+        Section {
+            ForEach($answers.goalSteps) { $step in
+                Toggle(isOn: $step.include) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(step.title)
+                        Text("\(step.goal) · \(step.due.dueText) · \(DayTime.duration(step.minutes))").secondaryText()
+                    }
+                }
+            }
+        } header: {
+            Text("Goal steps due soon")
+        } footer: {
+            Text("Ticking a step off in the plan ticks it off in Goals.")
+        }
+    }
+
+    private var gymWeekText: String {
+        let profile = Records.profile(in: context)
+        let done = Insights.workouts(inWeekOf: target.day, in: context)
+        return "\(done) of \(profile.gymWeeklyTarget) sessions done this week."
+    }
+
     private var gymSection: some View {
-        Section("Workout") {
+        Section {
             Toggle("Training on this day", isOn: $answers.gym)
             if answers.gym {
                 TimeField(title: "Start around", minutes: $answers.gymStart)
                 DurationStepper(title: "Length", minutes: $answers.gymMinutes, range: 15...150)
                 TextField("Exercises or muscle groups", text: $answers.gymFocus, axis: .vertical)
             }
+        } header: {
+            Text("Workout")
+        } footer: {
+            Text(gymWeekText)
         }
     }
 
@@ -277,6 +314,7 @@ private struct QuickTaskSection: View {
 private struct DraftView: View {
     @State var draft: DraftPlan
     var onBack: (() -> Void)?
+    var onRebuild: () -> Void
     var onApprove: (DraftPlan) -> Void
     @State private var editing: ScheduledBlock?
 
@@ -284,6 +322,14 @@ private struct DraftView: View {
 
     var body: some View {
         List {
+            if !draft.notes.isEmpty {
+                Section("Why it looks like this") {
+                    ForEach(draft.notes, id: \.self) { note in
+                        Label(note, systemImage: "lightbulb").font(.subheadline)
+                    }
+                }
+                .listRowBackground(Theme.card)
+            }
             if !draft.result.warnings.isEmpty || !draft.result.unscheduled.isEmpty {
                 Section("Check this") {
                     ForEach(Array(draft.result.warnings.enumerated()), id: \.offset) { _, warning in
@@ -305,6 +351,7 @@ private struct DraftView: View {
                 }
                 .onDelete { draft.result.blocks.remove(atOffsets: $0) }
                 Button("Add something", systemImage: "plus") { editing = newBlock() }
+                Button("Build it again from scratch", systemImage: "arrow.clockwise", action: onRebuild)
             } header: {
                 Text("Timetable")
             } footer: {

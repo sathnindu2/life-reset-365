@@ -48,10 +48,13 @@ enum XP {
     }
 
     static func award(_ reason: XPReason, key: String, note: String = "", date: Date = .now,
-                      stat: CharacterStat? = nil, in context: ModelContext) {
+                      stat: CharacterStat? = nil, amount custom: Int? = nil, in context: ModelContext) {
         guard find(key, in: context) == nil else { return }
-        context.insert(XPTransaction(key: key, date: date, amount: amount(for: reason), reason: reason,
+        let value = custom ?? amount(for: reason)
+        guard value > 0 else { return }
+        context.insert(XPTransaction(key: key, date: date, amount: value, reason: reason,
                                      stat: stat ?? reason.stat, note: note))
+        Feedback.play(.xp)
     }
 
     static func revoke(_ key: String, in context: ModelContext) {

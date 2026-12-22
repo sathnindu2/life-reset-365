@@ -3,7 +3,7 @@ import Foundation
 public enum TaskCategory: String, Codable, CaseIterable, Sendable {
     case study, revision, pastPaper, project, business
     case fitness, selfCare, personal
-    case lesson, appointment, travel, meal, rest
+    case lesson, appointment, travel, meal, rest, leisure
 
     /// Mentally demanding work. Counts toward the daily limit and earns a break afterwards.
     public var isDemanding: Bool {
@@ -35,6 +35,7 @@ public enum TaskCategory: String, Codable, CaseIterable, Sendable {
         case .travel: return "Travel"
         case .meal: return "Meal"
         case .rest: return "Break"
+        case .leisure: return "Free time"
         }
     }
 }

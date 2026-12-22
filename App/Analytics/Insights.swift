@@ -6,10 +6,18 @@ import SwiftData
 @MainActor
 enum Insights {
 
+    /// Progress against a straight line from the start to the syllabus deadline, which is
+    /// six months before the exam. Without an exam date the challenge length is used.
     static func pace(for subject: Subject, profile: UserProfile) -> PaceReport? {
         guard let completion = subject.completion else { return nil }
-        return PaceTracker.report(baseline: subject.baseline, actual: completion, dayNumber: profile.dayNumber,
-                                  totalDays: profile.challengeDays, topicsRemaining: subject.remainingTopics.count)
+        let start = profile.startDate ?? Date.now.startOfDay
+        var total = profile.challengeDays
+        if let deadline = profile.syllabusDeadline, deadline.days(since: start) >= 30 {
+            total = deadline.days(since: start) + 1
+        }
+        let day = Date.now.startOfDay.days(since: start) + 1
+        return PaceTracker.report(baseline: subject.baseline, actual: completion, dayNumber: max(1, day),
+                                  totalDays: total, topicsRemaining: subject.remainingTopics.count)
     }
 
     /// Completed topics over all topics, across subjects. Nil before any syllabus is added.
@@ -51,13 +59,23 @@ enum Insights {
         let business = work.isEmpty ? nil : Double(workDone) / Double(work.count)
 
         // Fitness
-        let trainingDays = Weekdays.count(profile.gymWeekdays)
+        let trainingDays = max(profile.gymWeeklyTarget, 0)
         let workoutDays = Set(Records.all(Workout.self, in: context)
             .filter { $0.date >= weekAgo }.map { $0.date.startOfDay }).count
         var fitness: Double?
         if trainingDays > 0, daysActive == 7 || workoutDays > 0 {
             fitness = min(1, Double(workoutDays) / Double(trainingDays))
         }
+
+        // Personal development
+        let habits = Records.all(Habit.self, in: context)
+        var habitShares: [Double] = []
+        for habit in habits {
+            let recent = Set(habit.completions.map { $0.day }.filter { $0 >= weekAgo }).count
+            let expected = habit.frequency == .daily ? daysActive : min(habit.weeklyTarget, daysActive)
+            if expected > 0 { habitShares.append(min(1, Double(recent) / Double(expected))) }
+        }
+        let personal = habitShares.isEmpty ? nil : habitShares.reduce(0, +) / Double(habitShares.count)
 
         // Discipline
         let week = tasks.filter { $0.day >= weekAgo }
@@ -77,19 +95,22 @@ enum Insights {
         let recovery = nights.isEmpty ? nil : Double(goodNights) / Double(nights.count)
 
         return [
-            ScorePart(name: "Academic", weight: 0.25, value: academic, explanation: academicText),
-            ScorePart(name: "Discipline", weight: 0.20, value: discipline,
+            ScorePart(name: "Academic", weight: 0.22, value: academic, explanation: academicText),
+            ScorePart(name: "Discipline", weight: 0.15, value: discipline,
                       explanation: week.isEmpty ? "Approve a daily plan to start this score."
                         : "\(weekDone) of \(week.count) planned tasks done in 7 days."),
-            ScorePart(name: "Sleep and recovery", weight: 0.20, value: recovery,
+            ScorePart(name: "Sleep and recovery", weight: 0.18, value: recovery,
                       explanation: nights.isEmpty ? "Log your sleep to start this score."
                         : "\(goodNights) of \(nights.count) logged nights reached \(goal / 60) hours."),
-            ScorePart(name: "Business", weight: 0.15, value: business,
+            ScorePart(name: "Business", weight: 0.13, value: business,
                       explanation: work.isEmpty ? "No business or project work planned yet."
                         : "\(workDone) of \(work.count) business and project tasks done in 14 days."),
-            ScorePart(name: "Fitness", weight: 0.10, value: fitness,
-                      explanation: trainingDays == 0 ? "No training days set."
-                        : "\(workoutDays) of \(trainingDays) planned workouts in 7 days."),
+            ScorePart(name: "Fitness", weight: 0.12, value: fitness,
+                      explanation: trainingDays == 0 ? "No weekly gym target set."
+                        : "\(workoutDays) of \(trainingDays) workouts in the last 7 days."),
+            ScorePart(name: "Personal development", weight: 0.10, value: personal,
+                      explanation: habits.isEmpty ? "Add habits to start this score."
+                        : "How often you kept your habits in the last 7 days."),
             ScorePart(name: "Focus", weight: 0.10, value: focus,
                       explanation: "\(DayTime.duration(minutes)) of focused work in 7 days. Going past your target adds nothing.")
         ]

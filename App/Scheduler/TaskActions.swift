@@ -33,10 +33,17 @@ enum TaskActions {
             linkedTopic.lastStudied = .now
             if task.category == .revision { markRevised(linkedTopic, in: context) }
         }
+        if let milestone = milestone(task.linkedID, in: context) {
+            setMilestone(milestone, done: true, in: context)
+        }
+        if let activity = activity(task.linkedID, in: context) {
+            setActivity(activity, done: true, in: context)
+        }
         XP.award(.scheduledTask, key: "task-\(task.uid)", note: task.title, date: task.day, in: context)
         if task.category == .business {
-            XP.award(.businessTask, key: "business-\(task.uid)", note: task.title, date: task.day, in: context)
+            XP.award(.businessTask, key: "business-\(task.linkedID ?? task.uid)", note: task.title, date: task.day, in: context)
         }
+        Feedback.play(.complete)
         finish(task, in: context)
     }
 
@@ -49,22 +56,39 @@ enum TaskActions {
             context.delete(workout)
             XP.revoke("workout-\(task.day.dayKey)", in: context)
         }
+        if let milestone = milestone(task.linkedID, in: context) {
+            setMilestone(milestone, done: false, in: context)
+        }
+        if let activity = activity(task.linkedID, in: context) {
+            setActivity(activity, done: false, in: context)
+        }
         XP.revoke("task-\(task.uid)", in: context)
-        XP.revoke("business-\(task.uid)", in: context)
+        XP.revoke("business-\(task.linkedID ?? task.uid)", in: context)
         task.status = .planned
+        task.missReason = ""
         task.movedTo = nil
         finish(task, in: context)
     }
 
-    static func skip(_ task: PlanTask, in context: ModelContext) {
+    /// Not done today and not carried over. Missing a task costs no XP.
+    static func skip(_ task: PlanTask, reason: String = "", in context: ModelContext) {
         task.status = .skipped
+        task.missReason = reason
+        try? context.save()
+    }
+
+    /// Dropped for good, for example when it is no longer needed.
+    static func cancel(_ task: PlanTask, reason: String = "", in context: ModelContext) {
+        task.status = .cancelled
+        task.missReason = reason
         try? context.save()
     }
 
     /// The task leaves this day and is offered in the questionnaire for `day`.
-    static func move(_ task: PlanTask, to day: Date, in context: ModelContext) {
+    static func move(_ task: PlanTask, to day: Date, reason: String = "", in context: ModelContext) {
         task.status = .moved
         task.movedTo = day.startOfDay
+        if !reason.isEmpty { task.missReason = reason }
         try? context.save()
     }
 
@@ -98,8 +122,31 @@ enum TaskActions {
         return (try? context.fetch(descriptor))?.first
     }
 
+    static func setStatus(_ topic: SyllabusTopic, _ status: TopicStatus, in context: ModelContext) {
+        if status.countsAsCompleted != topic.isCompleted {
+            setCompleted(topic, status.countsAsCompleted, in: context)
+        }
+        topic.statusRaw = status.rawValue
+        switch status {
+        case .learning:
+            topic.lastStudied = .now
+        case .needsRevision:
+            topic.nextRevision = Date.now.startOfDay
+        case .strong:
+            topic.understanding = max(topic.understanding, 4)
+        default:
+            break
+        }
+        try? context.save()
+    }
+
     static func setCompleted(_ topic: SyllabusTopic, _ completed: Bool, in context: ModelContext) {
         topic.isCompleted = completed
+        if completed && !(TopicStatus(rawValue: topic.statusRaw)?.countsAsCompleted ?? false) {
+            topic.statusRaw = TopicStatus.completed.rawValue
+        } else if !completed {
+            topic.statusRaw = TopicStatus.learning.rawValue
+        }
         if completed {
             topic.completedAt = .now
             topic.lastStudied = .now
@@ -115,9 +162,14 @@ enum TaskActions {
         try? context.save()
     }
 
-    /// Counts at most once a day.
-    static func markRevised(_ topic: SyllabusTopic, in context: ModelContext) {
-        if let last = topic.lastRevised, last.startOfDay == Date.now.startOfDay { return }
+    /// Counts at most once a day. `score` is your own mark for the revision, 0–100.
+    static func markRevised(_ topic: SyllabusTopic, score: Double? = nil, in context: ModelContext) {
+        if let score { topic.accuracy = min(100, max(0, score)) }
+        if let last = topic.lastRevised, last.startOfDay == Date.now.startOfDay {
+            try? context.save()
+            return
+        }
+        if topic.status == .needsRevision { topic.statusRaw = TopicStatus.completed.rawValue }
         topic.timesRevised += 1
         topic.lastRevised = .now
         topic.lastStudied = .now
@@ -149,6 +201,58 @@ enum TaskActions {
         try? context.save()
     }
 
+    // MARK: Goals and business
+
+    static func milestone(_ id: UUID?, in context: ModelContext) -> GoalMilestone? {
+        guard let id else { return nil }
+        let descriptor = FetchDescriptor<GoalMilestone>(predicate: #Predicate { $0.uid == id })
+        return (try? context.fetch(descriptor))?.first
+    }
+
+    static func activity(_ id: UUID?, in context: ModelContext) -> BusinessActivity? {
+        guard let id else { return nil }
+        let descriptor = FetchDescriptor<BusinessActivity>(predicate: #Predicate { $0.uid == id })
+        return (try? context.fetch(descriptor))?.first
+    }
+
+    static func setMilestone(_ milestone: GoalMilestone, done: Bool, in context: ModelContext) {
+        milestone.isDone = done
+        milestone.doneAt = done ? .now : nil
+        let key = "milestone-\(milestone.uid)"
+        if done {
+            XP.award(.milestoneDone, key: key, note: milestone.title, in: context)
+        } else {
+            XP.revoke(key, in: context)
+        }
+        try? context.save()
+    }
+
+    static func setActivity(_ activity: BusinessActivity, done: Bool, in context: ModelContext) {
+        activity.isDone = done
+        activity.doneAt = done ? .now : nil
+        let key = "business-\(activity.uid)"
+        if done {
+            XP.award(.businessTask, key: key, note: activity.title, in: context)
+        } else {
+            XP.revoke(key, in: context)
+        }
+        try? context.save()
+    }
+
+    static func setGoal(_ goal: LongTermGoal, status: GoalStatus, in context: ModelContext) {
+        goal.statusRaw = status.rawValue
+        goal.completedAt = status == .completed ? .now : nil
+        let key = "goal-\(goal.uid)"
+        if status == .completed {
+            let stat: CharacterStat = goal.category == .business ? .entrepreneur
+                : goal.category == .fitness ? .strength : goal.category == .academic ? .intelligence : .discipline
+            XP.award(.projectCompleted, key: key, note: goal.title, stat: stat, in: context)
+        } else {
+            XP.revoke(key, in: context)
+        }
+        try? context.save()
+    }
+
     // MARK: Habits and sleep
 
     static func toggle(_ habit: Habit, on day: Date, in context: ModelContext) {
@@ -163,10 +267,12 @@ enum TaskActions {
         }
         try? context.save()
 
-        let habits = Records.all(Habit.self, in: context)
-        let key = "habits-\(target.dayKey)"
-        if !habits.isEmpty, habits.allSatisfy({ $0.isDone(on: target) }) {
-            XP.award(.dailyHabits, key: key, date: target, in: context)
+        if habit.uid == nil { habit.uid = UUID() }
+        let key = "habit-\(habit.uid?.uuidString ?? habit.title)-\(target.dayKey)"
+        if habit.isDone(on: target) {
+            XP.award(.habitDone, key: key, note: habit.title, date: target,
+                     amount: habit.xp >= 0 ? habit.xp : nil, in: context)
+            Feedback.play(.complete)
         } else {
             XP.revoke(key, in: context)
         }

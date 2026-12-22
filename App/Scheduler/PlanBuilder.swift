@@ -68,6 +68,20 @@ struct PlanAnswers: Codable, Equatable {
     var selfCareMinutes = 20
     var readingMinutes = 0
     var isRecoveryDay = false
+    var goalSteps: [GoalStepChoice] = []
+    var freeTimeMinutes = 60
+}
+
+struct GoalStepChoice: Codable, Identifiable, Equatable {
+    var id: UUID
+    var title: String
+    var goal: String
+    var categoryRaw: String
+    var minutes: Int
+    var due: Date
+    var include: Bool
+
+    var category: TaskCategory { TaskCategory(rawValue: categoryRaw) ?? .personal }
 }
 
 /// Links a scheduled block back to what it is for.
@@ -81,6 +95,8 @@ struct DraftPlan {
     var day: Date
     var result: ScheduleResult
     var meta: [UUID: BlockMeta]
+    /// Why the timetable looks the way it does, in plain words.
+    var notes: [String] = []
 }
 
 // MARK: - Builder
@@ -102,13 +118,20 @@ enum PlanBuilder {
             saved.extras += movedTasks(to: day, in: context)
             let listed = Set(saved.projects.map { $0.id })
             saved.projects += projectChoices(for: day, in: context).filter { !listed.contains($0.id) }
+            let linked = Set((saved.business + saved.extras).compactMap { $0.linkedID })
+            saved.business += businessTasks(for: day, in: context).filter { item in
+                item.linkedID.map { !linked.contains($0) } ?? !saved.business.contains { $0.title == item.title }
+            }
+            let steps = Set(saved.goalSteps.map { $0.id })
+            saved.goalSteps += goalSteps(for: day, in: context).filter { !steps.contains($0.id) }
             return saved
         }
         let profile = Records.profile(in: context)
         var answers = PlanAnswers()
         answers.wake = profile.wake
         answers.bedtime = profile.bedtime
-        answers.gym = Weekdays.contains(profile.gymWeekdays, day: day)
+        answers.gym = suggestsGym(on: day, profile: profile, in: context)
+        answers.freeTimeMinutes = min(profile.entertainmentMinutes, 120)
         answers.gymStart = profile.gymStart
         answers.gymMinutes = profile.gymMinutes
 
@@ -135,9 +158,64 @@ enum PlanBuilder {
                 .prefix(2)
                 .map { RevisionChoice(id: $0.uid, title: $0.title, subject: subject.name) }
         }
+        // Topics that lost marks in a paper or mock come back even before their revision date.
+        let listed = Set(answers.revisions.map { $0.id })
+        answers.revisions += subjects.compactMap { subject in
+            subject.topics.first { $0.hadMistakes && $0.isCompleted && !listed.contains($0.uid) }
+                .map { RevisionChoice(id: $0.uid, title: "\($0.title) (weak in a paper)", subject: subject.name) }
+        }
         answers.projects = projectChoices(for: day, in: context)
         answers.extras = movedTasks(to: day, in: context)
+        answers.business = businessTasks(for: day, in: context)
+        answers.goalSteps = goalSteps(for: day, in: context)
         return answers
+    }
+
+    /// On a usual training day, or when the weekly target can only be met by training today.
+    static func suggestsGym(on day: Date, profile: UserProfile, in context: ModelContext) -> Bool {
+        let workouts = Records.all(Workout.self, in: context)
+        if workouts.contains(where: { $0.date.startOfDay == day.startOfDay }) { return false }
+        if Weekdays.contains(profile.gymWeekdays, day: day) { return true }
+        let weekStart = day.startOfWeek
+        let done = Set(workouts.filter { $0.date >= weekStart && $0.date < day.startOfDay }.map { $0.date.startOfDay }).count
+        let needed = profile.gymWeeklyTarget - done
+        let daysLeft = weekStart.adding(days: 7).days(since: day.startOfDay)
+        return needed > 0 && needed >= daysLeft
+    }
+
+    /// Business activities due by this day, high-priority ones with no date, and customer follow-ups.
+    static func businessTasks(for day: Date, in context: ModelContext) -> [QuickTask] {
+        let end = day.startOfDay.adding(days: 1)
+        var items: [QuickTask] = []
+        for activity in Records.all(BusinessActivity.self, in: context) where !activity.isDone {
+            let isDue = activity.due.map { $0 < end } ?? (activity.priority >= .high)
+            guard isDue else { continue }
+            items.append(QuickTask(title: activity.title, minutes: activity.minutes, priorityRaw: activity.priorityRaw,
+                                   categoryRaw: TaskCategory.business.rawValue, linkedID: activity.uid))
+        }
+        for customer in Records.all(Customer.self, in: context) where (customer.nextFollowUp ?? .distantFuture) < end {
+            items.append(QuickTask(title: "Follow up with \(customer.name)", minutes: 15,
+                                   priorityRaw: PriorityLevel.high.rawValue, categoryRaw: TaskCategory.business.rawValue))
+        }
+        return items.sorted { $0.priorityRaw > $1.priorityRaw }
+    }
+
+    /// Unfinished milestones of active goals due within a week. Those due within two days start switched on.
+    static func goalSteps(for day: Date, in context: ModelContext) -> [GoalStepChoice] {
+        let horizon = day.startOfDay.adding(days: 7)
+        let soon = day.startOfDay.adding(days: 2)
+        return Records.all(LongTermGoal.self, in: context)
+            .filter { $0.status == .active }
+            .flatMap { goal in
+                goal.milestones.filter { !$0.isDone && $0.minutes > 0 && $0.due < horizon }.map { milestone in
+                    GoalStepChoice(id: milestone.uid, title: milestone.title, goal: goal.title,
+                                   categoryRaw: goal.category.taskCategory.rawValue, minutes: min(milestone.minutes, 180),
+                                   due: milestone.due, include: milestone.due < soon)
+                }
+            }
+            .sorted { $0.due < $1.due }
+            .prefix(5)
+            .map { $0 }
     }
 
     /// Unfinished work that was moved to this day. Projects are left out because their
@@ -182,6 +260,7 @@ enum PlanBuilder {
         reduced.extras = answers.extras.filter { $0.priority == .critical }
         reduced.gym = false
         reduced.readingMinutes = 0
+        for index in reduced.goalSteps.indices { reduced.goalSteps[index].include = false }
         return reduced
     }
 
@@ -231,6 +310,11 @@ enum PlanBuilder {
             add(FlexibleTask(title: item.title, category: item.category, minutes: minutes, priority: item.priority),
                 BlockMeta(subject: item.subject, linkedID: item.linkedID))
         }
+        for step in answers.goalSteps where step.include {
+            add(FlexibleTask(title: step.title, category: step.category, minutes: step.minutes, priority: .medium,
+                             dueInDays: max(0, step.due.days(since: day))),
+                BlockMeta(linkedID: step.id, notes: step.goal))
+        }
         if answers.gym {
             let title = answers.gymFocus.isEmpty ? "Workout" : "Workout: \(answers.gymFocus)"
             add(FlexibleTask(title: title, category: .fitness, minutes: answers.gymMinutes,
@@ -242,13 +326,52 @@ enum PlanBuilder {
                          priority: .low, preferredStart: bedtime - 90, canSplit: false), BlockMeta())
         add(FlexibleTask(title: "Reading", category: .personal, minutes: answers.readingMinutes,
                          priority: .low, canSplit: false), BlockMeta())
+        add(FlexibleTask(title: "Free time", category: .leisure, minutes: answers.freeTimeMinutes,
+                         priority: .low, preferredStart: bedtime - 150, canSplit: false), BlockMeta())
 
         let oneOffs = answers.oneOffs.filter { !$0.title.isEmpty && $0.end > $0.start }.map {
             FixedBlock(id: $0.id, title: $0.title, category: .appointment,
                        start: $0.start, end: $0.end, travelMinutes: $0.travelMinutes)
         }
-        return schedule(day: day, wake: answers.wake, bedtime: answers.bedtime, oneOffs: oneOffs,
-                        tasks: tasks, meta: meta, in: context)
+        var draft = schedule(day: day, wake: answers.wake, bedtime: answers.bedtime, oneOffs: oneOffs,
+                             tasks: tasks, meta: meta, in: context)
+        draft.notes = explanations(for: answers, day: day, result: draft.result, in: context)
+        return draft
+    }
+
+    private static func explanations(for answers: PlanAnswers, day: Date, result: ScheduleResult,
+                                     in context: ModelContext) -> [String] {
+        var notes: [String] = []
+        let profile = Records.profile(in: context)
+        if answers.isRecoveryDay {
+            notes.append("Recovery day: only the essentials are planned, and nothing is held against you.")
+        }
+        let study = answers.study.filter { $0.minutes > 0 }.sorted { $0.minutes > $1.minutes }
+        if let top = study.first, study.count > 1 {
+            let subject = Records.all(Subject.self, in: context).first { $0.name == top.subject }
+            let pace = subject.flatMap { Insights.pace(for: $0, profile: profile) }
+            let reason = pace.map { $0.status == .slightlyBehind || $0.status == .significantlyBehind ? ", as it is \($0.status.label.lowercased())" : "" } ?? ""
+            notes.append("\(top.subject) gets the most study time (\(DayTime.duration(top.minutes)))\(reason).")
+        }
+        for project in answers.projects where project.minutes > 0 && project.daysLeft <= 2 {
+            notes.append("\(project.title) is due \(project.daysLeft <= 0 ? "on this day" : project.daysLeft == 1 ? "the next day" : "in two days"), so \(DayTime.duration(project.minutes)) of it goes in first.")
+        }
+        let weak = answers.revisions.filter { $0.include && $0.title.hasSuffix("(weak in a paper)") }
+        if !weak.isEmpty {
+            notes.append("Revision of \(weak.count == 1 ? "a topic" : "\(weak.count) topics") you lost marks on in a paper is included.")
+        }
+        if answers.gym && !Weekdays.contains(profile.gymWeekdays, day: day) {
+            notes.append("A workout is planned because it's needed to reach \(profile.gymWeeklyTarget) sessions this week.")
+        }
+        let sleep = SleepGuidance.minutesAsleep(bedtime: result.bedtime % DayTime.day, wake: profile.wake)
+        notes.append("Bedtime \(DayTime.text(result.bedtime)) keeps \(DayTime.duration(max(0, sleep))) for sleep. Work stops 30 minutes before.")
+        if result.demandingMinutes >= 540 {
+            notes.append("This is a heavy day (\(DayTime.duration(result.demandingMinutes)) of classes and work). Breaks are kept between blocks.")
+        }
+        if answers.freeTimeMinutes > 0 {
+            notes.append("\(DayTime.duration(answers.freeTimeMinutes)) of free time is kept in the evening.")
+        }
+        return notes
     }
 
     /// Fits today's unfinished blocks into the time that is left.

@@ -10,45 +10,49 @@ struct ProfileView: View {
             List {
                 if let profile = profiles.first {
                     Section {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(profile.name.isEmpty ? "Your profile" : profile.name).font(.title2.weight(.semibold))
-                            Text("Day \(profile.dayNumber) of \(profile.challengeDays)").secondaryText()
+                        NavigationLink { ProgressTab() } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(profile.name.isEmpty ? "Your profile" : profile.name).font(.title2.weight(.semibold))
+                                Text("Day \(profile.dayNumber) of \(profile.challengeDays) · Character, XP and Life Score").secondaryText()
+                            }
                         }
                     }
                     .listRowBackground(Theme.card)
 
-                    Section("Plan") {
+                    Section("Your setup") {
+                        NavigationLink { ChallengeSettings(profile: profile) } label: {
+                            Label("Challenge, exam and ambitions", systemImage: "flag.checkered")
+                        }
                         NavigationLink { DayStep(profile: profile).navigationTitle("Day and study") } label: {
                             Label("Day and study", systemImage: "clock")
                         }
                         NavigationLink { CommitmentsForm().navigationTitle("Commitments") } label: {
                             Label("School, tuition and commitments", systemImage: "calendar")
                         }
-                        NavigationLink { ProjectsView() } label: { Label("Projects", systemImage: "folder") }
-                        NavigationLink { FitnessForm(profile: profile).navigationTitle("Fitness") } label: {
-                            Label("Fitness", systemImage: "figure.run")
-                        }
-                        NavigationLink { WorkoutHistory() } label: { Label("Workout history", systemImage: "dumbbell") }
-                        NavigationLink { BusinessForm().navigationTitle("Business") } label: {
-                            Label("Business", systemImage: "briefcase")
-                        }
                         NavigationLink { TargetsView(profile: profile) } label: {
-                            Label("Targets and habits", systemImage: "target")
+                            Label("Water, social media and free-time targets", systemImage: "target")
                         }
+                        NavigationLink { ProjectsView() } label: { Label("Projects", systemImage: "folder") }
+                    }
+                    .listRowBackground(Theme.card)
+
+                    Section("Progress") {
+                        NavigationLink { AchievementsView() } label: { Label("Achievements", systemImage: "trophy") }
+                        NavigationLink { RewardsView() } label: { Label("Reward shop", systemImage: "gift") }
+                        NavigationLink { ReviewsView() } label: { Label("Weekly and monthly reviews", systemImage: "calendar.badge.checkmark") }
+                        NavigationLink { AssistantView() } label: { Label("Assistant", systemImage: "sparkles") }
+                        NavigationLink { SearchView() } label: { Label("Search", systemImage: "magnifyingglass") }
                     }
                     .listRowBackground(Theme.card)
 
                     Section("App") {
-                        NavigationLink { ChallengeSettings(profile: profile) } label: {
-                            Label("Challenge and reminders", systemImage: "bell")
-                        }
+                        NavigationLink { ReminderSettings(profile: profile) } label: { Label("Reminders", systemImage: "bell") }
                         NavigationLink { XPSettings() } label: { Label("XP rewards", systemImage: "bolt") }
-                    }
-                    .listRowBackground(Theme.card)
-
-                    Section {
-                        Label("Your data is stored only on this iPhone. Deleting the app deletes it.", systemImage: "lock")
-                            .secondaryText()
+                        NavigationLink { SoundSettingsView() } label: { Label("Sound and haptics", systemImage: "speaker.wave.2") }
+                        NavigationLink { DataManagementView() } label: {
+                            Label("Backup, export and reset", systemImage: "externaldrive")
+                        }
+                        NavigationLink { AboutView() } label: { Label("What works and what doesn't", systemImage: "info.circle") }
                     }
                     .listRowBackground(Theme.card)
                 }
@@ -56,6 +60,51 @@ struct ProfileView: View {
             .themedForm()
             .navigationTitle("Profile")
         }
+    }
+}
+
+private struct ReminderSettings: View {
+    @Environment(\.modelContext) private var context
+    @Bindable var profile: UserProfile
+
+    var body: some View {
+        Form {
+            Section { ReminderToggle(profile: profile) }
+            if profile.remindersOn {
+                Section {
+                    Toggle("Weekly and monthly review", isOn: $profile.reviewReminders)
+                } footer: {
+                    Text("Habit reminders are set on each habit in Lifestyle > Manage habits. Project alerts come 7, 3 and 1 days before and on the deadline.")
+                }
+            }
+        }
+        .themedForm()
+        .navigationTitle("Reminders")
+        .onDisappear {
+            try? context.save()
+            Reminders.rebuild(in: context)
+        }
+    }
+}
+
+private struct AboutView: View {
+    var body: some View {
+        List {
+            Section("Works on this iPhone") {
+                Text("Planning, study tracking, timers, goals, business, fitness, habits, reviews, XP, backup and reminders. All data stays on the phone.")
+            }
+            Section("Not available, and why") {
+                Label("Automatic Screen Time tracking needs Apple's Family Controls permission, which only App Store apps get. Logging is manual.", systemImage: "iphone.slash")
+                Label("The online AI assistant needs a small server to keep an API key secret. The built-in assistant answers offline from your data.", systemImage: "network.slash")
+                Label("Apple Calendar and Apple Health aren't connected yet.", systemImage: "calendar.badge.exclamationmark")
+                Label("District Rank readiness is a trend from your own results. District cut-offs aren't in the app, and no score guarantees a rank.", systemImage: "chart.line.uptrend.xyaxis")
+            }
+            Section("Syllabus") {
+                Text("The app has no built-in syllabus content. Paste it from the official document, so what you track is what you'll be examined on.")
+            }
+        }
+        .themedForm()
+        .navigationTitle("About")
     }
 }
 
@@ -92,10 +141,19 @@ private struct ChallengeSettings: View {
                     set: { profile.examDate = $0 }), displayedComponents: .date)
                 if profile.examDate == nil { Text("No exam date set yet.").secondaryText() }
             }
-            Section("Reminders") { ReminderToggle(profile: profile) }
+            Section {
+                TextField("Academic ambition", text: $profile.ambition)
+                Stepper("Study-hour goal: \(profile.studyHourGoal.formatted())", value: $profile.studyHourGoal, in: 100...10000, step: 100)
+                Stepper("Gym: \(profile.gymWeeklyTarget) sessions a week", value: $profile.gymWeeklyTarget, in: 1...6)
+                DurationStepper(title: "Free time a day", minutes: $profile.entertainmentMinutes, range: 0...300, step: 15)
+            } header: {
+                Text("Ambitions")
+            } footer: {
+                Text("The syllabus is planned to finish six months before the exam, leaving time for papers and mocks.")
+            }
         }
         .themedForm()
-        .navigationTitle("Challenge and reminders")
+        .navigationTitle("Challenge and ambitions")
         .onDisappear {
             try? context.save()
             Reminders.rebuild(in: context)
@@ -109,7 +167,7 @@ private struct XPSettings: View {
     var body: some View {
         Form {
             Section {
-                ForEach(XPReason.allCases.filter { $0 != .weeklyReview }, id: \.self) { reason in
+                ForEach(XPReason.allCases.filter { $0 != .dailyHabits }, id: \.self) { reason in
                     Stepper(value: Binding(
                         get: { amounts[reason] ?? XP.amount(for: reason) },
                         set: { value in
@@ -125,79 +183,5 @@ private struct XPSettings: View {
         }
         .themedForm()
         .navigationTitle("XP rewards")
-    }
-}
-
-private struct WorkoutHistory: View {
-    @Environment(\.modelContext) private var context
-    @Query(sort: \Workout.date, order: .reverse) private var workouts: [Workout]
-    @State private var isAdding = false
-
-    var body: some View {
-        List {
-            if workouts.isEmpty {
-                ContentUnavailableView("No workouts yet", systemImage: "dumbbell",
-                                       description: Text("Tick off a planned workout or add one here."))
-                    .listRowBackground(Color.clear)
-            }
-            ForEach(workouts) { workout in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(workout.title)
-                    Text("\(workout.date.formatted(date: .abbreviated, time: .omitted)), \(DayTime.duration(workout.minutes))")
-                        .secondaryText()
-                    if !workout.exercises.isEmpty { Text(workout.exercises).secondaryText() }
-                }
-                .listRowBackground(Theme.card)
-            }
-            .onDelete { offsets in
-                let removed = offsets.map { workouts[$0] }
-                for workout in removed {
-                    let day = workout.date.startOfDay
-                    let others = workouts.filter { $0.date.startOfDay == day }.count - 1
-                    if others <= 0 { XP.revoke("workout-\(day.dayKey)", in: context) }
-                    context.delete(workout)
-                }
-                try? context.save()
-            }
-        }
-        .themedForm()
-        .navigationTitle("Workouts")
-        .toolbar { Button("Add workout", systemImage: "plus") { isAdding = true } }
-        .sheet(isPresented: $isAdding) { WorkoutEditor() }
-    }
-}
-
-private struct WorkoutEditor: View {
-    @Environment(\.modelContext) private var context
-    @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var date = Date.now
-    @State private var minutes = 60
-    @State private var exercises = ""
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("Name, e.g. Upper body", text: $title)
-                DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
-                DurationStepper(title: "Length", minutes: $minutes, range: 5...240, step: 5)
-                TextField("Exercises, sets and reps", text: $exercises, axis: .vertical).lineLimit(3...12)
-            }
-            .themedForm()
-            .navigationTitle("New workout")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        context.insert(Workout(date: date, title: title, minutes: minutes, exercises: exercises))
-                        XP.award(.workout, key: "workout-\(date.dayKey)", note: title, date: date, in: context)
-                        try? context.save()
-                        dismiss()
-                    }
-                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-        }
     }
 }

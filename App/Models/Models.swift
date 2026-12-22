@@ -14,7 +14,12 @@ enum AppSchema {
         DailyPlan.self, PlanTask.self, FocusSession.self,
         Habit.self, HabitCompletion.self, HydrationEntry.self, SleepRecord.self,
         Workout.self, ScreenTimeRecord.self, DailyReview.self,
-        XPTransaction.self, ScoreSnapshot.self
+        XPTransaction.self, ScoreSnapshot.self,
+        LongTermGoal.self, GoalMilestone.self, GoalCheckIn.self,
+        BusinessActivity.self, Customer.self, RevenueEntry.self,
+        ExerciseSet.self, Exercise.self, EntertainmentSession.self, Skill.self,
+        Achievement.self, Reward.self, RewardRedemption.self,
+        JournalEntry.self, PeriodReview.self, ReadinessSnapshot.self
     ]
 }
 
@@ -53,6 +58,25 @@ final class UserProfile {
     var onboardingStep: Int = 0
     var onboardingDone: Bool = false
 
+    // Added in version 0.2
+    var configVersion: Int = 0
+    var ambition: String = "District Rank"
+    var studyHourGoal: Int = 6000
+    var gymWeeklyTarget: Int = 4
+    var entertainmentMinutes: Int = 90
+    var gymExperience: String = ""
+    var currentRoutine: String = ""
+    var equipment: String = ""
+    var exercisePreferences: String = ""
+    var recoveryNeeds: String = ""
+    var skillsWanted: String = ""
+    var habitsWanted: String = ""
+    var entertainmentPreferences: String = ""
+    var selfCareRoutine: String = ""
+    var personalGoals: String = ""
+    var improveAreas: String = ""
+    var reviewReminders: Bool = true
+
     init() {}
 
     /// 1 on the first day of the challenge.
@@ -65,6 +89,12 @@ final class UserProfile {
 
     var daysToExam: Int? {
         examDate.map { $0.days(since: .now) }
+    }
+
+    /// The syllabus should be finished six months before the exam, leaving time for papers and mocks.
+    var syllabusDeadline: Date? {
+        guard let examDate else { return nil }
+        return examDate.adding(days: -180)
     }
 }
 
@@ -106,8 +136,20 @@ final class Business {
     var stage: String = "Idea"
     var objective: String = ""
     var monthlyTarget: String = ""
+    var category: String = ""
+    var details: String = ""
+    var notes: String = ""
+    var weeklyHours: Int = 5
+    var currency: String = "LKR"
+    @Relationship(deleteRule: .cascade, inverse: \BusinessActivity.business) var activities: [BusinessActivity] = []
+    @Relationship(deleteRule: .cascade, inverse: \Customer.business) var customers: [Customer] = []
+    @Relationship(deleteRule: .cascade, inverse: \RevenueEntry.business) var revenue: [RevenueEntry] = []
 
     init(name: String) { self.name = name }
+
+    var openActivities: [BusinessActivity] {
+        activities.filter { !$0.isDone }.sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
+    }
 }
 
 // MARK: - Academic
@@ -120,6 +162,11 @@ final class Subject {
     var baseline: Double = 0
     var targetGrade: String = "A"
     var confidence: Int = 3
+    var understanding: Int = 3
+    var recentMark: Double = -1
+    var weakAreas: String = ""
+    var resources: String = ""
+    var pastPaperExperience: String = ""
     @Relationship(deleteRule: .cascade, inverse: \SyllabusUnit.subject) var units: [SyllabusUnit] = []
     @Relationship(deleteRule: .cascade, inverse: \PastPaper.subject) var papers: [PastPaper] = []
 
@@ -186,10 +233,29 @@ final class SyllabusTopic {
     var nextRevision: Date?
     var hadMistakes: Bool = false
     var notes: String = ""
+    var statusRaw: String = TopicStatus.notStarted.rawValue
+    /// True when the topic came from a pasted syllabus document, false when typed in by hand.
+    var isImported: Bool = false
+    /// Your latest self-marked score when revising, 0–100. Below zero means none recorded.
+    var accuracy: Double = -1
+    var mistakesSince: Date?
 
     init(title: String, order: Int) {
         self.title = title
         self.order = order
+    }
+
+    /// Topics completed before statuses existed read as completed.
+    var status: TopicStatus {
+        let stored = TopicStatus(rawValue: statusRaw) ?? .notStarted
+        if isCompleted && !stored.countsAsCompleted { return .completed }
+        if !isCompleted && stored.countsAsCompleted { return .learning }
+        return stored
+    }
+
+    var revisionOverdue: Bool {
+        guard isCompleted, let next = nextRevision else { return false }
+        return next < Date.now.startOfDay
     }
 
     var sortedSubtopics: [Subtopic] { subtopics.sorted { $0.order < $1.order } }
@@ -225,6 +291,16 @@ final class PastPaper {
     var minutes: Int = 0
     var weakAreas: String = ""
     var subject: Subject?
+    var kindRaw: String = PaperKind.pastPaper.rawValue
+    var year: Int = 0
+    var paperType: String = ""
+    var questionsDone: Int = 0
+    var questionsTotal: Int = 0
+    var mistakes: String = ""
+    var ranOutOfTime: Bool = false
+    var weakTopicIDs: [UUID] = []
+
+    var kind: PaperKind { PaperKind(rawValue: kindRaw) ?? .pastPaper }
 
     init(title: String, date: Date, marks: Double, outOf: Double, minutes: Int, weakAreas: String) {
         self.title = title
@@ -319,7 +395,7 @@ final class DailyPlan {
 }
 
 enum TaskStatus: String {
-    case planned, done, skipped, moved
+    case planned, done, skipped, moved, cancelled
 }
 
 @Model
@@ -341,6 +417,8 @@ final class PlanTask {
     var linkedID: UUID?
     var part: Int = 1
     var parts: Int = 1
+    /// Why it was skipped, moved or cancelled, if you said.
+    var missReason: String = ""
 
     init(day: Date, title: String, category: TaskCategory, start: Int, end: Int) {
         self.day = day
@@ -361,7 +439,7 @@ final class PlanTask {
     /// Meals, breaks and travel are shown in the timetable but are not things to tick off.
     var isTrackable: Bool {
         switch category {
-        case .meal, .rest, .travel: return false
+        case .meal, .rest, .travel, .leisure: return false
         default: return true
         }
     }
@@ -402,6 +480,35 @@ final class Habit {
     var title: String = ""
     var icon: String = "checkmark"
     var order: Int = 0
+    var uid: UUID?
+    var frequencyRaw: String = HabitFrequency.daily.rawValue
+    /// For weekly habits: how many days a week.
+    var weeklyTarget: Int = 3
+    /// XP for each completion. Below zero uses the app-wide amount.
+    var xp: Int = -1
+    /// Reminder time in minutes after midnight. Below zero means no reminder.
+    var reminder: Int = -1
+    var createdAt: Date = Date.now
+
+    var frequency: HabitFrequency { HabitFrequency(rawValue: frequencyRaw) ?? .daily }
+
+    func count(inWeekOf day: Date) -> Int {
+        let start = day.startOfWeek
+        let end = start.adding(days: 7)
+        return Set(completions.map { $0.day }.filter { $0 >= start && $0 < end }).count
+    }
+
+    /// Weeks in a row the weekly target was met, counting this week only once it is met.
+    var weeklyStreak: Int {
+        var week = Date.now.startOfWeek
+        if count(inWeekOf: week) < weeklyTarget { week = week.adding(days: -7) }
+        var streak = 0
+        while count(inWeekOf: week) >= weeklyTarget, streak < 520 {
+            streak += 1
+            week = week.adding(days: -7)
+        }
+        return streak
+    }
     @Relationship(deleteRule: .cascade, inverse: \HabitCompletion.habit) var completions: [HabitCompletion] = []
 
     init(title: String, icon: String, order: Int) {
@@ -465,6 +572,10 @@ final class Workout {
     var minutes: Int = 60
     var exercises: String = ""
     var taskID: UUID?
+    var notes: String = ""
+    @Relationship(deleteRule: .cascade, inverse: \ExerciseSet.workout) var sets: [ExerciseSet] = []
+
+    var sortedSets: [ExerciseSet] { sets.sorted { $0.order < $1.order } }
 
     init(date: Date, title: String, minutes: Int, exercises: String) {
         self.date = date

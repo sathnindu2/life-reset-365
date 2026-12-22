@@ -12,6 +12,8 @@ struct TrackingCards: View {
     @Query(sort: \ScreenTimeRecord.day) private var screenTime: [ScreenTimeRecord]
     @State private var isLoggingSleep = false
     @State private var isLoggingScreen = false
+    @State private var isAddingWater = false
+    @State private var customWater = 300
 
     private var today: Date { Date.now.startOfDay }
 
@@ -27,7 +29,8 @@ struct TrackingCards: View {
         let total = entries.reduce(0) { $0 + $1.ml }
         return Card("Water") {
             Bar(value: Double(total) / Double(max(profile.waterTargetML, 1)), color: Theme.blue)
-            Text("\(litres(total)) of \(litres(profile.waterTargetML))").secondaryText()
+            Text("\(litres(total)) of \(litres(profile.waterTargetML))\(total < profile.waterTargetML ? ", \(litres(profile.waterTargetML - total)) to go" : "")")
+                .secondaryText()
             HStack {
                 ForEach([200, 250, 500], id: \.self) { amount in
                     Button("+\(amount) ml") {
@@ -35,6 +38,7 @@ struct TrackingCards: View {
                         try? context.save()
                     }
                 }
+                Button("Other") { isAddingWater = true }
                 Spacer()
                 if let last = entries.last {
                     Button("Undo", systemImage: "arrow.uturn.backward") {
@@ -45,6 +49,17 @@ struct TrackingCards: View {
                 }
             }
             .buttonStyle(.bordered)
+        }
+        .alert("Add water", isPresented: $isAddingWater) {
+            TextField("Millilitres", value: $customWater, format: .number).keyboardType(.numberPad)
+            Button("Add") {
+                guard customWater > 0, customWater <= 2000 else { return }
+                context.insert(HydrationEntry(ml: customWater))
+                try? context.save()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Between 1 and 2,000 ml.")
         }
     }
 
@@ -81,7 +96,11 @@ struct TrackingCards: View {
                         HStack {
                             Label(habit.title, systemImage: habit.icon)
                             Spacer()
-                            if habit.streak > 1 { Text("\(habit.streak) days").secondaryText() }
+                            if habit.frequency == .weekly {
+                                Text("\(habit.count(inWeekOf: today))/\(habit.weeklyTarget) this week").secondaryText()
+                            } else if habit.streak > 1 {
+                                Text("\(habit.streak) days").secondaryText()
+                            }
                             Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                                 .font(.title3)
                                 .foregroundStyle(isDone ? Theme.green : Theme.secondary)
@@ -226,9 +245,23 @@ struct ReviewView: View {
         let water = Records.all(HydrationEntry.self, in: context).filter { $0.date >= today }.reduce(0) { $0 + $1.ml }
         let workouts = Records.all(Workout.self, in: context).filter { $0.date >= today }.count
         let earned = XP.total(transactions, since: today)
+        let fun = Records.all(EntertainmentSession.self, in: context).filter { $0.start >= today }.reduce(0) { $0 + $1.minutes }
+        let social = Records.all(ScreenTimeRecord.self, in: context).first { $0.day == today }?.minutes
+        let slept = Records.all(SleepRecord.self, in: context).first { $0.day == today }?.minutes
+        let open = tasks.filter { $0.status == .planned }
+        let subjects = Dictionary(grouping: sessions.filter { $0.category.isAcademic && !$0.subjectName.isEmpty }) { $0.subjectName }
         return Section("What's logged today") {
             LabeledContent("Tasks done", value: tasks.isEmpty ? "No plan" : "\(done) of \(tasks.count)")
+            if !open.isEmpty {
+                Text("Not done: " + open.map { $0.title }.joined(separator: ", ")).secondaryText()
+            }
             LabeledContent("Study", value: DayTime.duration(study))
+            ForEach(subjects.keys.sorted(), id: \.self) { name in
+                LabeledContent("  \(name)", value: DayTime.duration(subjects[name]?.reduce(0) { $0 + $1.minutes } ?? 0))
+            }
+            LabeledContent("Free time", value: DayTime.duration(fun))
+            LabeledContent("Social media", value: social.map { DayTime.duration($0) } ?? "Not logged")
+            LabeledContent("Sleep last night", value: slept.map { DayTime.duration($0) } ?? "Not logged")
             LabeledContent("Business and projects", value: DayTime.duration(work))
             LabeledContent("Workouts", value: "\(workouts)")
             LabeledContent("Water", value: String(format: "%g L", Double(water) / 1000))

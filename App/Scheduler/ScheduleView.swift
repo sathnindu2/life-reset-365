@@ -20,7 +20,7 @@ struct ScheduleView: View {
                     .id(day)
             }
             .background(Theme.background)
-            .navigationTitle("Schedule")
+            .navigationTitle("Planner")
             .toolbar {
                 NavigationLink { ProjectsView() } label: { Label("Projects", systemImage: "folder") }
             }
@@ -71,7 +71,7 @@ private struct DayTimeline: View {
     }
 
     private var isToday: Bool { day == Date.now.startOfDay }
-    private var visible: [PlanTask] { tasks.filter { $0.status != .moved } }
+    private var visible: [PlanTask] { tasks.filter { $0.status != .moved && $0.status != .cancelled } }
     private var missed: [PlanTask] {
         guard isToday else { return [] }
         let now = Date.now.minutesIntoDay
@@ -217,6 +217,7 @@ private struct TaskSheet: View {
     @Environment(\.dismiss) private var dismiss
     var task: PlanTask
     var onFocus: () -> Void
+    @State private var reason = ""
 
     private var xp: Int {
         XP.amount(for: .scheduledTask) + (task.category == .business ? XP.amount(for: .businessTask) : 0)
@@ -248,16 +249,26 @@ private struct TaskSheet: View {
                         }
                     }
                     if !task.isFixed {
-                        Section("Can't do it now?") {
+                        Section {
+                            TextField("Why? (optional, helps future plans)", text: $reason)
                             action("Move to tomorrow", "arrow.right.circle") {
-                                TaskActions.move(task, to: Date.now.adding(days: 1), in: context)
+                                TaskActions.move(task, to: max(task.day, Date.now.startOfDay).adding(days: 1),
+                                                 reason: reason, in: context)
                             }
                             if task.minutes >= 20 {
                                 action("Do half now and half tomorrow", "square.split.2x1") {
+                                    task.missReason = reason
                                     TaskActions.splitAcrossDays(task, in: context)
                                 }
                             }
-                            action("Skip it", "forward.end") { TaskActions.skip(task, in: context) }
+                            action("Skip it today", "forward.end") { TaskActions.skip(task, reason: reason, in: context) }
+                            action("Cancel it, it's not needed", "xmark.circle") {
+                                TaskActions.cancel(task, reason: reason, in: context)
+                            }
+                        } header: {
+                            Text("Can't do it now?")
+                        } footer: {
+                            Text("Nothing is lost for a missed task. If it has a deadline, it comes back in the next plan.")
                         }
                     }
                 }
