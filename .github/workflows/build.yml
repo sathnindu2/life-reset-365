@@ -52,6 +52,14 @@ jobs:
           xcrun simctl io "$DEVICE" screenshot first-launch.png
           # Fails the build if the app crashed on launch.
           xcrun simctl spawn "$DEVICE" launchctl list | grep "$BUNDLE_ID"
+          # Open every section once, with no data added, and fail if any of them crashes.
+          for TAB in home planner academics goals lifestyle business profile; do
+            xcrun simctl terminate "$DEVICE" "$BUNDLE_ID" || true
+            xcrun simctl launch "$DEVICE" "$BUNDLE_ID" -skipOnboarding -tab "$TAB"
+            sleep 8
+            xcrun simctl io "$DEVICE" screenshot "tab-$TAB.png"
+            xcrun simctl spawn "$DEVICE" launchctl list | grep "$BUNDLE_ID" || { echo "Crashed on $TAB"; exit 1; }
+          done
 
       - name: Build for iPhone
         run: |
@@ -80,6 +88,7 @@ jobs:
           name: build-report
           path: |
             first-launch.png
+            tab-*.png
             build-*.log
 
       - name: Publish the app file

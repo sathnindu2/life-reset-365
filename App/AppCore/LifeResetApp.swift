@@ -48,6 +48,16 @@ struct RootView: View {
         .onAppear {
             seedIfNeeded()
             Migration.run(in: context)
+            // Used only by the automated build check to open each section. No data is added.
+            if ProcessInfo.processInfo.arguments.contains("-skipOnboarding") {
+                let profile = Records.profile(in: context)
+                if !profile.onboardingDone {
+                    profile.startDate = Date.now.startOfDay
+                    profile.onboardingDone = true
+                    try? context.save()
+                    Migration.createInitialRoadmap(in: context)
+                }
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, profiles.first?.onboardingDone == true else { return }
@@ -80,13 +90,28 @@ enum AppTab: Hashable {
 
 struct MainTabs: View {
     @Environment(\.modelContext) private var context
-    @State private var tab: AppTab = .home
+    @State private var tab: AppTab = MainTabs.launchTab
     @Query private var transactions: [XPTransaction]
     @Query(filter: #Predicate<Achievement> { !$0.seen }) private var newAchievements: [Achievement]
     @AppStorage("celebration.level") private var shownLevel = -1
     @State private var levelUp: String?
 
     private var xp: Int { XP.total(transactions) }
+
+    /// `-tab academics` opens that section, for the automated screenshots.
+    static var launchTab: AppTab {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-tab"), index + 1 < arguments.count else { return .home }
+        switch arguments[index + 1] {
+        case "planner": return .planner
+        case "academics": return .academics
+        case "goals": return .goals
+        case "lifestyle": return .lifestyle
+        case "business": return .business
+        case "profile": return .profile
+        default: return .home
+        }
+    }
 
     var body: some View {
         TabView(selection: $tab) {
