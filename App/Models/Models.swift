@@ -19,7 +19,8 @@ enum AppSchema {
         BusinessActivity.self, Customer.self, RevenueEntry.self,
         ExerciseSet.self, Exercise.self, EntertainmentSession.self, Skill.self,
         Achievement.self, Reward.self, RewardRedemption.self,
-        JournalEntry.self, PeriodReview.self, ReadinessSnapshot.self
+        JournalEntry.self, PeriodReview.self, ReadinessSnapshot.self,
+        LessonAssessment.self, LectureRecord.self, AuditEntry.self
     ]
 }
 
@@ -76,6 +77,9 @@ final class UserProfile {
     var personalGoals: String = ""
     var improveAreas: String = ""
     var reviewReminders: Bool = true
+
+    // Added in version 0.3: only independent study from this date counts towards the hour budget.
+    var studyStartDate: Date?
 
     init() {}
 
@@ -167,6 +171,15 @@ final class Subject {
     var weakAreas: String = ""
     var resources: String = ""
     var pastPaperExperience: String = ""
+    /// Position in the study programme: 0 Combined Mathematics, 1 Physics, 2 ICT, 3 Final Revision. -1 means not in it.
+    var stageIndex: Int = -1
+    var isFinalRevision: Bool = false
+    /// Target length in days from the study start, 0 for none.
+    var targetDays: Int = 0
+    var completedAt: Date?
+
+    var lessons: [SyllabusUnit] { sortedUnits.filter { $0.isProgramLesson } }
+    var budgetHours: Double { lessons.reduce(0) { $0 + $1.allocatedHours } }
     @Relationship(deleteRule: .cascade, inverse: \SyllabusUnit.subject) var units: [SyllabusUnit] = []
     @Relationship(deleteRule: .cascade, inverse: \PastPaper.subject) var papers: [PastPaper] = []
 
@@ -206,6 +219,36 @@ final class SyllabusUnit {
     var order: Int = 0
     var subject: Subject?
     @Relationship(deleteRule: .cascade, inverse: \SyllabusTopic.unit) var topics: [SyllabusTopic] = []
+
+    // Lesson fields, added in version 0.3. A unit is a lesson when `isProgramLesson` is true.
+    var uid: UUID?
+    var isProgramLesson: Bool = false
+    var allocatedHours: Double = 0
+    var isPractice: Bool = false
+    var lessonStatusRaw: String = LessonStatus.notStarted.rawValue
+    var theoryDone: Bool = false
+    var exercisesDone: Bool = false
+    var mistakesReviewed: Bool = false
+    var questionsDone: Int = 0
+    var questionsTarget: Int = 0
+    var lessonNotes: String = ""
+    var masteredAt: Date?
+    @Relationship(deleteRule: .cascade, inverse: \LessonAssessment.unit) var assessments: [LessonAssessment] = []
+
+    var lessonStatus: LessonStatus { LessonStatus(rawValue: lessonStatusRaw) ?? .notStarted }
+    var isSatisfied: Bool { Progression.isSatisfied(lessonStatus, isPractice: isPractice) }
+
+    var masteryCheck: MasteryCheck {
+        Mastery.check(theoryDone: theoryDone, exercisesDone: exercisesDone, mistakesReviewed: mistakesReviewed,
+                      assessments: assessments.map { AssessmentRecord(percent: $0.percent, date: $0.date, isFollowUp: $0.isFollowUp) })
+    }
+
+    /// Topics completed when the lesson has syllabus topics, otherwise an estimate from its status.
+    var completion: Double {
+        if lessonStatus == .mastered { return 1 }
+        guard !topics.isEmpty else { return lessonStatus.progress }
+        return Double(topics.filter { $0.isCompleted }.count) / Double(topics.count)
+    }
 
     init(title: String, order: Int) {
         self.title = title
@@ -427,6 +470,7 @@ final class PlanTask {
     var parts: Int = 1
     /// Why it was skipped, moved or cancelled, if you said.
     var missReason: String = ""
+    var lessonID: UUID?
 
     init(day: Date, title: String, category: TaskCategory, start: Int, end: Int) {
         self.day = day
@@ -469,6 +513,11 @@ final class FocusSession {
     var linkedID: UUID?
     var fromTimer: Bool = true
     var distractions: Int = 0
+    var uid: UUID?
+    /// The programme lesson this time was spent on.
+    var lessonID: UUID?
+    var studyTypeRaw: String = ""
+    var notes: String = ""
 
     init(start: Date, plannedMinutes: Int, minutes: Int, category: TaskCategory, title: String) {
         self.start = start

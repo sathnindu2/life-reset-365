@@ -4,15 +4,12 @@ A personal iPhone app for A/L study, projects, business, fitness and daily habit
 
 ## Status
 
-Version 0.2. Seven sections: Home, Planner, Academics, Goals, Lifestyle, Business and Profile.
+Version 0.3. Seven sections: Home, Planner, Academics, Goals, Lifestyle, Business and Profile.
 
-- Your setup is pre-filled: Combined Mathematics, Physics and ICT, the A/L exam on 23 July 2028, a District Rank ambition, 6,000 study hours, gym 4 times a week, 90 minutes of free time and 3 litres of water. All of it can be changed.
-- Academics: topic statuses, study timer and manual logging, the 6,000-hour dashboard, past papers, mocks and District Rank readiness.
-- Goals: long-term goals with yearly to daily milestones that feed the evening plan.
-- Lifestyle: gym with sets and reps, routines, water, sleep, habits, free time, social media, skills and journal.
-- Business: activities, customers, follow-ups, revenue and analytics.
-- Progress: XP, levels, ranks, achievements, the reward shop, Life Score, and weekly and monthly reviews.
-- Offline assistant, global search, JSON backup and restore, CSV export, and three reset options.
+- **5,000-hour programme.** Combined Mathematics (650 h), then Physics (1,250 h), then ICT (900 h), then Final Revision (2,200 h), counted from 1 January 2027. Each subject unlocks only when every lesson in the one before is finished; hours never unlock anything.
+- **Lessons.** Each has an hour budget, status (Not started to Mastered), mastery checks, assessments with retakes, practice questions, notes and history. Mastered needs theory, exercises, an assessment of 80% or more, mistakes reviewed and a follow-up at least 7 days later. Combined Mathematics and Physics topics come from the official NIE syllabus documents. ICT has lessons but no topics until its syllabus is added.
+- **Hours.** Only independent study counts. Lectures are tracked separately. Timer sessions are confirmed before saving, overlapping time isn't counted twice, and every correction or budget change is recorded.
+- Also: goals, lifestyle, business, papers and mocks, District Rank readiness, reviews, XP, achievements, the reward shop, an offline assistant, search, backup and restore, CSV export and the reset options.
 
 ## Build it without a Mac
 

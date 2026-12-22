@@ -11,6 +11,7 @@ struct ActiveFocus: Codable, Equatable {
     var subject: String
     var linkedID: UUID?
     var taskID: UUID?
+    var lessonID: UUID?
     var plannedMinutes: Int
     var startedAt: Date
     /// Start of the current stretch. Nil while paused.
@@ -45,14 +46,23 @@ struct FocusView: View {
     var subject = ""
     var linkedID: UUID?
     var taskID: UUID?
+    var lessonID: UUID?
     var suggestedMinutes = 45
 
     @State private var active: ActiveFocus?
     @State private var minutes = 45
     @State private var savedMinutes: Int?
+    /// A finished study session waiting for its details before it is saved.
+    @State private var pending: SessionDraft?
 
     var body: some View {
         NavigationStack {
+            if let pending {
+                SessionSaveForm(draft: pending) { saved in
+                    savedMinutes = saved
+                    self.pending = nil
+                }
+            } else {
             VStack(spacing: 28) {
                 Spacer()
                 VStack(spacing: 6) {
@@ -78,10 +88,13 @@ struct FocusView: View {
                     Button(active == nil ? "Close" : "Hide") { dismiss() }
                 }
             }
+            }
         }
+        .interactiveDismissDisabled(pending != nil)
         .onAppear {
             minutes = min(max(suggestedMinutes, 5), 120)
             active = ActiveFocus.load()
+            if pending == nil { pending = SessionDraft.load() }
         }
     }
 
@@ -99,7 +112,8 @@ struct FocusView: View {
                 .multilineTextAlignment(.center)
             PrimaryButton("Start", icon: "play.fill") {
                 update(ActiveFocus(title: title, categoryRaw: category.rawValue, subject: subject, linkedID: linkedID,
-                                   taskID: taskID, plannedMinutes: minutes, startedAt: .now, runningSince: .now))
+                                   taskID: taskID, lessonID: lessonID, plannedMinutes: minutes, startedAt: .now,
+                                   runningSince: .now))
             }
         }
     }
@@ -197,8 +211,18 @@ struct FocusView: View {
     private func finish(_ focus: ActiveFocus, at date: Date) {
         let worked = Int(focus.elapsed(at: date) / 60)
         update(nil)
+        guard worked > 0 else {
+            savedMinutes = 0
+            return
+        }
+        // Study counts towards the hour budget, so its details are confirmed before saving.
+        if (TaskCategory(rawValue: focus.categoryRaw) ?? .study).isAcademic {
+            let draft = SessionDraft(focus: focus, measuredMinutes: worked)
+            SessionDraft.store(draft)
+            pending = draft
+            return
+        }
         savedMinutes = worked
-        guard worked > 0 else { return }
 
         let session = FocusSession(start: focus.startedAt, plannedMinutes: focus.plannedMinutes, minutes: worked,
                                    category: TaskCategory(rawValue: focus.categoryRaw) ?? .study, title: focus.title)

@@ -11,7 +11,7 @@ public enum HourTargetLevel: String, Sendable {
         case .comfortable: return "Realistic"
         case .demanding: return "Demanding"
         case .veryHigh: return "Very high"
-        case .unrealistic: return "Not realistic with healthy sleep"
+        case .unrealistic: return "Not possible alongside healthy sleep"
         case .noTimeLeft: return "The target date has passed"
         }
     }
@@ -50,7 +50,7 @@ public enum StudyHourPlanner {
             switch perDay {
             case ...4: level = .comfortable
             case ...6: level = .demanding
-            case ...8: level = .veryHigh
+            case ...10: level = .veryHigh
             default: level = .unrealistic
             }
         }

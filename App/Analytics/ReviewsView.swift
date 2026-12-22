@@ -93,6 +93,10 @@ struct PeriodReviewView: View {
         Form {
             Section("Study") {
                 LabeledContent("Hours", value: String(format: "%.1f", Double(stats.studyMinutes) / 60))
+                LabeledContent("Counted towards 5,000", value: String(format: "%.1f h", Double(stats.countedMinutes) / 60))
+                LabeledContent("Lectures (not counted)", value: DayTime.duration(stats.lectureMinutes))
+                LabeledContent("Lessons mastered", value: "\(stats.lessonsMastered)")
+                LabeledContent("Lesson assessments", value: stats.assessments == 0 ? "None" : "\(stats.assessments), average \(Int(stats.assessmentAverage.rounded()))%")
                 ForEach(stats.subjectMinutes.indices, id: \.self) { index in
                     LabeledContent("  \(stats.subjectMinutes[index].0)", value: DayTime.duration(stats.subjectMinutes[index].1))
                 }
@@ -166,6 +170,11 @@ struct PeriodReviewView: View {
 @MainActor
 struct ReviewStats {
     var studyMinutes = 0
+    var countedMinutes = 0
+    var lectureMinutes = 0
+    var lessonsMastered = 0
+    var assessments = 0
+    var assessmentAverage = 0.0
     var subjectMinutes: [(String, Int)] = []
     var topicsCompleted = 0
     var revisions = 0
@@ -194,6 +203,12 @@ struct ReviewStats {
 
         let study = Insights.studySessions(in: context).filter { inRange($0.start) }
         studyMinutes = study.reduce(0) { $0 + $1.minutes }
+        countedMinutes = Program.countedSessions(in: context).filter { inRange($0.start) }.reduce(0) { $0 + $1.minutes }
+        lectureMinutes = Records.all(LectureRecord.self, in: context).filter { inRange($0.date) }.reduce(0) { $0 + $1.minutes }
+        lessonsMastered = Records.all(SyllabusUnit.self, in: context).filter { inRange($0.masteredAt) }.count
+        let tests = Records.all(LessonAssessment.self, in: context).filter { inRange($0.date) }
+        assessments = tests.count
+        assessmentAverage = tests.isEmpty ? 0 : tests.map { $0.percent }.reduce(0, +) / Double(tests.count)
         subjectMinutes = Dictionary(grouping: study) { $0.subjectName.isEmpty ? "Other" : $0.subjectName }
             .map { ($0.key, $0.value.reduce(0) { $0 + $1.minutes }) }
             .sorted { $0.1 > $1.1 }
@@ -248,6 +263,17 @@ struct ReviewStats {
             Insights.pace(for: subject, profile: profile).map { (subject.name, $0) }
         }.filter { $0.1.status == .slightlyBehind || $0.1.status == .significantlyBehind }
             .sorted { ($0.1.expected - $0.1.actual) > ($1.1.expected - $1.1.actual) }
+        let dailyTarget = profile.studyMinutesTarget
+        if countedMinutes < dailyTarget * days * 3 / 4 {
+            suggestions.append("Programme hours were \(DayTime.duration(countedMinutes)) against a target of \(DayTime.duration(dailyTarget * days)). Protect your study blocks in each plan.")
+        }
+        if let active = Program.activeSubject(in: context), let lesson = Program.currentLesson(active) {
+            suggestions.append("Keep going with \(active.name): \(lesson.title) (\(lesson.lessonStatus.label.lowercased())).")
+        }
+        let needsRevision = Records.all(SyllabusUnit.self, in: context).filter { $0.lessonStatus == .needsRevision }
+        if !needsRevision.isEmpty {
+            suggestions.append("Revise and retest: " + needsRevision.prefix(3).map { $0.title }.joined(separator: ", ") + ".")
+        }
         if let worst = behind.first {
             suggestions.append("Give \(worst.0) more time: about \(String(format: "%.1f", worst.1.topicsPerWeekNeeded)) topics a week keeps it on track.")
         }

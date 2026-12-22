@@ -156,7 +156,10 @@ private struct ChallengeSettings: View {
             }
             Section {
                 TextField("Academic ambition", text: $profile.ambition)
-                Stepper("Study-hour goal: \(profile.studyHourGoal.formatted())", value: $profile.studyHourGoal, in: 100...10000, step: 100)
+                DatePicker("Study budget starts", selection: Binding(
+                    get: { profile.studyStartDate ?? Program.defaultStart },
+                    set: { profile.studyStartDate = $0.startOfDay }), displayedComponents: .date)
+                NavigationLink("Hour budget: \(Int(Program.budgetHours(in: context)).formatted()) h") { BudgetEditor() }
                 Stepper("Gym: \(profile.gymWeeklyTarget) sessions a week", value: $profile.gymWeeklyTarget, in: 1...6)
                 DurationStepper(title: "Free time a day", minutes: $profile.entertainmentMinutes, range: 0...300, step: 15)
             } header: {

@@ -9,7 +9,7 @@ enum DashboardCard: String, CaseIterable, Identifiable {
     var label: String {
         switch self {
         case .academic: return "Academic progress"
-        case .hours: return "Study-hour challenge"
+        case .hours: return "5,000-hour countdown"
         case .readiness: return "District Rank readiness"
         case .goals: return "Long-term goals"
         case .business: return "Business"
@@ -306,7 +306,8 @@ private struct AcademicCard: View {
     @Query(sort: \Subject.order) private var subjects: [Subject]
 
     var body: some View {
-        ForEach(expanded ? subjects : Array(subjects.prefix(3))) { subject in
+        let shown = subjects.filter { !$0.isFinalRevision }
+        ForEach(expanded ? shown : Array(shown.prefix(3))) { subject in
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(subject.name).font(.subheadline)
@@ -335,14 +336,21 @@ private struct HoursCard: View {
         let report = Insights.hourReport(in: context)
         VStack(alignment: .leading, spacing: 8) {
             Bar(value: report.progress, color: Theme.purple)
-            Text("\(Int(report.doneHours)) of \(report.goalHours.formatted()) hours").font(.subheadline)
+            Text("\(Int(report.remainingHours.rounded()).formatted()) hours left of \(report.goalHours.formatted())").font(.subheadline)
+            if let active = Program.activeSubject(in: context) {
+                Text("\(active.name)\(Program.currentLesson(active).map { ": \($0.title)" } ?? "")").secondaryText().lineLimit(2)
+            }
             if let perDay = report.requiredPerDay {
                 Text("\(String(format: "%.1f", perDay)) h a day needed: \(report.level.label.lowercased())")
                     .font(.caption)
                     .foregroundStyle(report.level == .unrealistic || report.level == .veryHigh ? Theme.amber : Theme.secondary)
             }
             if expanded {
-                NavigationLink("Open the study-hour dashboard") { StudyHoursView() }
+                if let maths = Program.subjects(in: context).first, let target = Program.targetDate(maths, in: context),
+                   maths.completedAt == nil {
+                    Text("\(maths.name) target: \(max(0, Program.daysFromStartOrToday(to: target, in: context))) days left").secondaryText()
+                }
+                NavigationLink("Open the programme dashboard") { ProgramDashboardView() }
             }
         }
     }

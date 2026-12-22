@@ -97,7 +97,7 @@ enum ResetCategory: String, CaseIterable, Identifiable {
         switch self {
         case .challenge: return "Challenge"
         case .academic: return "Academic progress"
-        case .studyHours: return "Study-hour counters"
+        case .studyHours: return "Study-hour counters and lectures"
         case .habits: return "Habit history"
         case .dailyPlans: return "Daily plans and reviews"
         case .fitness: return "Fitness records"
@@ -114,8 +114,8 @@ enum ResetCategory: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .challenge: return "Day 1 starts today. Life Score history and the streak start again."
-        case .academic: return "Topic statuses, revision dates, past papers and mocks. Your syllabus topics stay."
-        case .studyHours: return "All study sessions, so the hour total goes back to zero."
+        case .academic: return "Lesson and topic statuses, mastery checks, assessments, revision dates, papers and mocks. Lessons, budgets and syllabus topics stay."
+        case .studyHours: return "All study sessions and lectures, so the 5,000-hour countdown starts again."
         case .habits: return "Completions and streaks. The habits themselves stay."
         case .dailyPlans: return "Timetables, planned tasks and evening reviews."
         case .fitness: return "Workouts and their exercises."
@@ -165,12 +165,20 @@ enum ResetService {
                 topic.mistakesSince = nil; topic.understanding = 3
                 for sub in topic.subtopics { sub.isDone = false }
             }
-            for subject in subjects { subject.baseline = 0; subject.recentMark = -1 }
+            for subject in subjects { subject.baseline = 0; subject.recentMark = -1; subject.completedAt = nil }
+            for lesson in Records.all(SyllabusUnit.self, in: context) {
+                lesson.lessonStatusRaw = LessonStatus.notStarted.rawValue
+                lesson.theoryDone = false; lesson.exercisesDone = false; lesson.mistakesReviewed = false
+                lesson.questionsDone = 0; lesson.masteredAt = nil
+            }
+            BackupService.wipe(LessonAssessment.self, context)
             BackupService.wipe(PastPaper.self, context)
             BackupService.wipe(ReadinessSnapshot.self, context)
         }
         if categories.contains(.studyHours) {
             for session in Insights.studySessions(in: context) { context.delete(session) }
+            BackupService.wipe(LectureRecord.self, context)
+            SessionDraft.store(nil)
         }
         if categories.contains(.habits) { BackupService.wipe(HabitCompletion.self, context) }
         if categories.contains(.dailyPlans) { BackupService.wipe(DailyPlan.self, context); BackupService.wipe(PlanTask.self, context); BackupService.wipe(DailyReview.self, context) }

@@ -52,7 +52,12 @@ enum OfflineAssistant {
         if !due.isEmpty {
             lines.append("Revision due: " + due.prefix(4).map { $0.title }.joined(separator: ", ") + ".")
         }
-        if planned.isEmpty {
+        if planned.isEmpty, let active = Program.activeSubject(in: context) {
+            if let lesson = Program.currentLesson(active) {
+                let topic = lesson.sortedTopics.first { !$0.isCompleted }
+                lines.append("Nothing is planned yet. Study \(active.name): \(lesson.title)\(topic.map { ", starting with \($0.title)" } ?? ""). It's your current lesson (\(lesson.lessonStatus.label.lowercased())), and subjects are done in order.")
+            }
+        } else if planned.isEmpty {
             let profile = Records.profile(in: context)
             let ranked = subjects.compactMap { subject -> (Subject, Double)? in
                 Insights.pace(for: subject, profile: profile).map { (subject, $0.expected - $0.actual) }

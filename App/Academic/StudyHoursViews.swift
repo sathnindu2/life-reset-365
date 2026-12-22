@@ -60,7 +60,7 @@ struct StudyHoursView: View {
                 if report.level == .veryHigh || report.level == .unrealistic {
                     Text("That leaves too little time for school, sleep and rest. At a steady \(Int(StudyHourPlanner.sustainableHoursPerDay)) hours a day you'd reach about \(report.sustainableGoal.formatted()) hours by the exam. Hours alone don't decide a rank: papers, mocks and fixing weak topics matter more.")
                         .secondaryText()
-                    Button("Change my goal") { isChangingGoal = true }.buttonStyle(.bordered)
+                    NavigationLink("Review the hour budget") { BudgetEditor() }
                 }
             } else {
                 Text(report.level.label).font(.headline)
@@ -182,6 +182,7 @@ struct StudySessionsView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \FocusSession.start, order: .reverse) private var sessions: [FocusSession]
     @State private var isLogging = false
+    @State private var editing: FocusSession?
 
     var body: some View {
         List {
@@ -191,38 +192,37 @@ struct StudySessionsView: View {
                     .listRowBackground(Color.clear)
             }
             ForEach(sessions.prefix(300)) { session in
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack {
-                        Text(session.title.isEmpty ? session.category.label : session.title)
-                        Spacer()
-                        Text(DayTime.duration(session.minutes)).monospacedDigit()
+                Button { editing = session } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(session.title.isEmpty ? session.category.label : session.title).foregroundStyle(.primary)
+                            Spacer()
+                            Text(DayTime.duration(session.minutes)).monospacedDigit().foregroundStyle(.primary)
+                        }
+                        HStack(spacing: 6) {
+                            Image(systemName: session.fromTimer ? "timer" : "square.and.pencil")
+                            Text(session.fromTimer ? "Timer" : (session.taskID == nil ? "Logged by hand" : "Ticked off in plan"))
+                            if let type = StudyType(rawValue: session.studyTypeRaw) { Text("· \(type.label)") }
+                            Text("· \(session.start.formatted(date: .abbreviated, time: .shortened))")
+                        }
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondary)
+                        if !session.notes.isEmpty { Text(session.notes).font(.caption).foregroundStyle(Theme.secondary).lineLimit(2) }
                     }
-                    HStack(spacing: 6) {
-                        Image(systemName: session.fromTimer ? "timer" : "square.and.pencil")
-                        Text(session.fromTimer ? "Timer" : (session.taskID == nil ? "Logged by hand" : "Ticked off in plan"))
-                        if !session.subjectName.isEmpty { Text("· \(session.subjectName)") }
-                        Text("· \(session.start.formatted(date: .abbreviated, time: .shortened))")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(Theme.secondary)
                 }
                 .listRowBackground(Theme.card)
-            }
-            .onDelete { offsets in
-                let items = Array(sessions.prefix(300))
-                let days = Set(offsets.map { items[$0].start.startOfDay })
-                let linked = offsets.compactMap { items[$0].linkedID }
-                for index in offsets { context.delete(items[index]) }
-                try? context.save()
-                for day in days { XP.syncFocus(on: day, in: context) }
-                for id in linked { TaskActions.syncProject(id, in: context) }
-                try? context.save()
             }
         }
         .themedForm()
         .navigationTitle("Sessions")
-        .toolbar { Button("Log time", systemImage: "plus") { isLogging = true } }
+        .toolbar {
+            ToolbarItemGroup {
+                NavigationLink { AuditLogView() } label: { Label("Change history", systemImage: "list.bullet.rectangle") }
+                Button("Log time", systemImage: "plus") { isLogging = true }
+            }
+        }
         .sheet(isPresented: $isLogging) { ManualStudyEditor() }
+        .sheet(item: $editing) { SessionEditor(session: $0) }
     }
 }
 
@@ -230,120 +230,106 @@ struct StudySessionsView: View {
 struct ManualStudyEditor: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \Subject.order) private var subjects: [Subject]
-    @State private var subject: Subject?
-    @State private var topic: SyllabusTopic?
-    @State private var mode: TaskCategory = .study
+    @State private var selection = StudySelection()
     @State private var date = Date.now
     @State private var minutes = 60
+    @State private var loaded = false
+
+    /// The new session may not overlap one already recorded, so no time is counted twice.
+    private var overlap: FocusSession? {
+        let start = date.addingTimeInterval(-Double(minutes * 60))
+        return Records.all(FocusSession.self, in: context).first { session in
+            let end = session.start.addingTimeInterval(Double(session.minutes * 60))
+            return session.start < date && start < end
+        }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                StudySelectionFields(selection: $selection, subjects: Program.studySubjects(in: context))
                 Section {
-                    Picker("Subject", selection: $subject) {
-                        Text("Choose").tag(Subject?.none)
-                        ForEach(subjects) { Text($0.name).tag(Subject?.some($0)) }
-                    }
-                    if let subject, !subject.topics.isEmpty {
-                        Picker("Topic", selection: $topic) {
-                            Text("None").tag(SyllabusTopic?.none)
-                            ForEach(subject.topics) { Text($0.title).tag(SyllabusTopic?.some($0)) }
-                        }
-                    }
-                    Picker("Kind", selection: $mode) {
-                        Text("Theory").tag(TaskCategory.study)
-                        Text("Revision").tag(TaskCategory.revision)
-                        Text("Past paper").tag(TaskCategory.pastPaper)
-                    }
-                    .pickerStyle(.segmented)
-                }
-                Section {
-                    DatePicker("When", selection: $date, in: ...Date.now)
+                    DatePicker("Finished at", selection: $date, in: ...Date.now)
                     DurationStepper(title: "Focused time", minutes: $minutes, range: 5...300, step: 5)
                 } footer: {
-                    Text("Only count time you actually spent studying, not breaks. It's marked as logged by hand.")
+                    if let overlap {
+                        Text("This overlaps \(overlap.title.isEmpty ? "another session" : overlap.title) at \(overlap.start.formatted(date: .omitted, time: .shortened)). Change the time so nothing counts twice.")
+                            .foregroundStyle(Theme.amber)
+                    } else {
+                        Text("Only count time you actually spent studying, not breaks. It's marked as logged by hand.")
+                    }
                 }
             }
             .themedForm()
             .navigationTitle("Log study time")
             .navigationBarTitleDisplayMode(.inline)
-            .onChange(of: subject) { topic = nil }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                if let active = Program.activeSubject(in: context) {
+                    selection.subject = active
+                    selection.lesson = Program.currentLesson(active)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(subject == nil) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save).disabled(selection.problem != nil || overlap != nil)
+                }
             }
         }
     }
 
     private func save() {
-        guard let subject else { return }
         let start = date.addingTimeInterval(-Double(minutes * 60))
-        let session = FocusSession(start: start, plannedMinutes: minutes, minutes: minutes, category: mode,
-                                   title: topic.map { "\(subject.name): \($0.title)" } ?? subject.name)
-        session.fromTimer = false
-        session.subjectName = subject.name
-        session.linkedID = topic?.uid
-        context.insert(session)
-        topic?.lastStudied = date
-        try? context.save()
-        XP.syncFocus(on: start, in: context)
-        try? context.save()
+        Program.saveSession(start: start, minutes: minutes, planned: minutes, selection: selection, fromTimer: false,
+                            taskID: nil, distractions: 0, in: context)
         dismiss()
     }
 }
 
-/// Picks what to study, then opens the timer.
+/// Picks what to study, then opens the timer. Locked subjects can't be chosen.
 struct StudyTimerStart: View {
+    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @Query(sort: \Subject.order) private var subjects: [Subject]
-    @State private var subject: Subject?
-    @State private var topic: SyllabusTopic?
-    @State private var mode: TaskCategory = .study
+    @State private var selection = StudySelection()
     @State private var started = false
+    @State private var loaded = false
 
     var body: some View {
-        if started || ActiveFocus.load() != nil {
-            FocusView(title: title, category: mode, subject: subject?.name ?? "", linkedID: topic?.uid)
+        if started || ActiveFocus.load() != nil || SessionDraft.load() != nil {
+            FocusView(title: selection.title, category: selection.type.category, subject: selection.subject?.name ?? "",
+                      linkedID: selection.topic?.uid, lessonID: selection.lesson?.uid)
         } else {
             NavigationStack {
                 Form {
-                    Picker("Subject", selection: $subject) {
-                        Text("Choose").tag(Subject?.none)
-                        ForEach(subjects) { Text($0.name).tag(Subject?.some($0)) }
-                    }
-                    if let subject, !subject.topics.isEmpty {
-                        Picker("Topic", selection: $topic) {
-                            Text("None").tag(SyllabusTopic?.none)
-                            ForEach(subject.nextTopics + subject.topics.filter { $0.isCompleted }) {
-                                Text($0.title).tag(SyllabusTopic?.some($0))
-                            }
+                    StudySelectionFields(selection: $selection, subjects: Program.studySubjects(in: context))
+                    let locked = Program.states(in: context).filter { $0.state == .locked }.map { $0.subject.name }
+                    if !locked.isEmpty {
+                        Section {
+                            Label("Locked for now: " + locked.joined(separator: ", "), systemImage: "lock.fill").secondaryText()
                         }
                     }
-                    Picker("Kind", selection: $mode) {
-                        Text("Theory").tag(TaskCategory.study)
-                        Text("Revision").tag(TaskCategory.revision)
-                        Text("Past paper").tag(TaskCategory.pastPaper)
-                    }
-                    .pickerStyle(.segmented)
                 }
                 .themedForm()
                 .navigationTitle("Study timer")
                 .navigationBarTitleDisplayMode(.inline)
-                .onChange(of: subject) { topic = nil }
+                .onAppear {
+                    guard !loaded else { return }
+                    loaded = true
+                    if let active = Program.activeSubject(in: context) {
+                        selection.subject = active
+                        selection.lesson = Program.currentLesson(active)
+                    }
+                }
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Next") { started = true }.disabled(subject == nil)
+                        Button("Next") { started = true }.disabled(selection.subject == nil)
                     }
                 }
             }
         }
-    }
-
-    private var title: String {
-        guard let subject else { return "Study" }
-        return topic.map { "\(subject.name): \($0.title)" } ?? subject.name
     }
 }
 

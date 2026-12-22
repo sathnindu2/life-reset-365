@@ -13,15 +13,27 @@ enum TaskActions {
         task.status = .done
 
         let taskID = task.uid
-        let hasTimer = Records.all(FocusSession.self, in: context).contains { $0.taskID == taskID && $0.fromTimer }
-        if task.category.isDemanding, !task.isFixed, !hasTimer {
-            let session = FocusSession(start: task.startDate(), plannedMinutes: task.minutes, minutes: task.minutes,
+        let existing = Records.all(FocusSession.self, in: context)
+        let hasTimer = existing.contains { $0.taskID == taskID && $0.fromTimer }
+        // Time already recorded in this slot, for example by a timer not linked to the task, isn't counted twice.
+        let blockStart = task.startDate(), blockEnd = task.endDate()
+        let overlaps = existing.contains { session in
+            session.category.isAcademic == task.category.isAcademic
+                && session.start < blockEnd && blockStart < session.start.addingTimeInterval(Double(session.minutes * 60))
+        }
+        if task.category.isDemanding, !task.isFixed, !hasTimer, !overlaps {
+            let session = FocusSession(start: blockStart, plannedMinutes: task.minutes, minutes: task.minutes,
                                        category: task.category, title: task.title)
+            session.uid = UUID()
             session.fromTimer = false
             session.taskID = task.uid
             session.linkedID = task.linkedID
+            session.lessonID = task.lessonID
             session.subjectName = task.subjectName
+            session.studyTypeRaw = task.category == .revision ? StudyType.revision.rawValue
+                : task.category == .pastPaper ? StudyType.pastPaper.rawValue : task.category == .study ? StudyType.theory.rawValue : ""
             context.insert(session)
+            Program.noteStudy(lessonID: task.lessonID, in: context)
         }
         if task.category == .fitness {
             let workout = Workout(date: task.startDate(), title: task.title, minutes: task.minutes, exercises: task.notes)

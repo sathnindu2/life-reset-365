@@ -134,7 +134,7 @@ struct PlanFlowView: View {
             Text("Study")
         } footer: {
             let total = answers.study.reduce(0) { $0 + $1.minutes }
-            Text("\(DayTime.duration(total)) in total. Subjects that are behind start with more time.")
+            Text("\(DayTime.duration(total)) in total. Only the active subject is offered: locked subjects open once the one before is finished.")
         }
     }
 
@@ -255,19 +255,34 @@ private struct StudyChoiceRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            DurationStepper(title: choice.subject, minutes: $choice.minutes, range: 0...300, step: 10)
+            DurationStepper(title: choice.subject, minutes: $choice.minutes, range: 0...600, step: 10)
             if choice.minutes > 0 {
-                if let subject, !subject.topics.isEmpty {
+                if let subject, !subject.lessons.isEmpty {
+                    Picker("Lesson", selection: Binding(
+                        get: { choice.lessonID },
+                        set: { id in
+                            let lesson = subject.lessons.first { $0.uid == id }
+                            choice.lessonID = id
+                            choice.lessonTitle = lesson?.title ?? ""
+                            let topic = lesson?.sortedTopics.first { !$0.isCompleted }
+                            choice.topicID = topic?.uid
+                            choice.topicTitle = topic?.title ?? ""
+                        })) {
+                        ForEach(subject.lessons.filter { !$0.isSatisfied }) { Text($0.title).tag($0.uid) }
+                    }
+                }
+                let topics = subject?.lessons.first { $0.uid == choice.lessonID }?.sortedTopics ?? subject?.nextTopics ?? []
+                if !topics.isEmpty {
                     Picker("Topic", selection: Binding(
                         get: { choice.topicID },
                         set: { id in
                             choice.topicID = id
-                            choice.topicTitle = subject.topics.first { $0.uid == id }?.title ?? ""
+                            choice.topicTitle = topics.first { $0.uid == id }?.title ?? ""
                         })) {
                         Text("Any topic").tag(UUID?.none)
-                        ForEach(subject.nextTopics) { Text($0.title).tag(UUID?.some($0.uid)) }
+                        ForEach(topics) { Text($0.title).tag(UUID?.some($0.uid)) }
                     }
-                } else {
+                } else if subject?.lessons.isEmpty ?? true {
                     TextField("Topic", text: $choice.topicTitle)
                 }
                 Picker("How", selection: $choice.modeRaw) {

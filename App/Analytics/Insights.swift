@@ -10,6 +10,15 @@ enum Insights {
     /// six months before the exam. Without an exam date the challenge length is used.
     static func pace(for subject: Subject, profile: UserProfile) -> PaceReport? {
         guard let completion = subject.completion else { return nil }
+        // Programme subjects are studied one at a time, so pace only applies to the active one with a target date.
+        if subject.stageIndex >= 0 {
+            guard subject.targetDays > 0, let context = subject.modelContext,
+                  Program.state(of: subject, in: context) == .active else { return nil }
+            let start = Program.studyStart(in: context)
+            let day = max(1, Date.now.startOfDay.days(since: start) + 1)
+            return PaceTracker.report(baseline: subject.baseline, actual: completion, dayNumber: day,
+                                      totalDays: subject.targetDays, topicsRemaining: subject.remainingTopics.count)
+        }
         let start = profile.startDate ?? Date.now.startOfDay
         var total = profile.challengeDays
         if let deadline = profile.syllabusDeadline, deadline.days(since: start) >= 30 {

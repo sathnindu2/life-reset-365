@@ -124,7 +124,7 @@ struct PastPaperEditor: View {
                 Section {
                     Picker("Subject", selection: $subject) {
                         Text("Choose").tag(Subject?.none)
-                        ForEach(subjects) { Text($0.name).tag(Subject?.some($0)) }
+                        ForEach(subjects.filter { !$0.isFinalRevision }) { Text($0.name).tag(Subject?.some($0)) }
                     }
                     Picker("Type", selection: $kind) {
                         ForEach(PaperKind.allCases) { Text($0.label).tag($0) }

@@ -34,6 +34,9 @@ struct BackupFile: Codable {
     var redemptions: [RedemptionDTO] = []
     var journal: [JournalDTO] = []
     var periodReviews: [PeriodReviewDTO] = []
+    // Added in version 0.3. Optional so older backups still restore.
+    var lectures: [LectureDTO]?
+    var audit: [AuditDTO]?
 }
 
 // MARK: - Records
@@ -49,6 +52,7 @@ struct ProfileDTO: Codable {
     var gymExperience: String, currentRoutine: String, equipment: String, exercisePreferences: String, recoveryNeeds: String
     var skillsWanted: String, habitsWanted: String, entertainmentPreferences: String, selfCareRoutine: String
     var personalGoals: String, improveAreas: String
+    var studyStartDate: Date?
 
     init(_ p: UserProfile) {
         name = p.name; age = p.age; startDate = p.startDate; challengeDays = p.challengeDays; examDate = p.examDate
@@ -67,6 +71,7 @@ struct ProfileDTO: Codable {
         exercisePreferences = p.exercisePreferences; recoveryNeeds = p.recoveryNeeds
         skillsWanted = p.skillsWanted; habitsWanted = p.habitsWanted; entertainmentPreferences = p.entertainmentPreferences
         selfCareRoutine = p.selfCareRoutine; personalGoals = p.personalGoals; improveAreas = p.improveAreas
+        studyStartDate = p.studyStartDate
     }
 
     func apply(to p: UserProfile) {
@@ -86,6 +91,7 @@ struct ProfileDTO: Codable {
         p.exercisePreferences = exercisePreferences; p.recoveryNeeds = recoveryNeeds
         p.skillsWanted = skillsWanted; p.habitsWanted = habitsWanted; p.entertainmentPreferences = entertainmentPreferences
         p.selfCareRoutine = selfCareRoutine; p.personalGoals = personalGoals; p.improveAreas = improveAreas
+        p.studyStartDate = studyStartDate
     }
 }
 
@@ -102,7 +108,19 @@ struct TopicDTO: Codable {
     var subtopics: [SubtopicDTO]
 }
 
-struct UnitDTO: Codable { var title: String, order: Int, topics: [TopicDTO] }
+struct UnitDTO: Codable { var title: String, order: Int, topics: [TopicDTO], lesson: LessonDTO? = nil }
+
+struct AssessmentDTO: Codable { var date: Date, score: Double, outOf: Double, isFollowUp: Bool, notes: String }
+
+struct LessonDTO: Codable {
+    var uid: UUID?, isProgramLesson: Bool, allocatedHours: Double, isPractice: Bool, lessonStatusRaw: String
+    var theoryDone: Bool, exercisesDone: Bool, mistakesReviewed: Bool, questionsDone: Int, questionsTarget: Int
+    var lessonNotes: String, masteredAt: Date?, assessments: [AssessmentDTO]
+}
+
+struct SubjectProgramDTO: Codable { var stageIndex: Int, isFinalRevision: Bool, targetDays: Int, completedAt: Date? }
+struct LectureDTO: Codable { var date: Date, subjectName: String, minutes: Int, topic: String, notes: String }
+struct AuditDTO: Codable { var date: Date, kind: String, detail: String, reason: String }
 
 struct PaperDTO: Codable {
     var uid: UUID, title: String, date: Date, marks: Double, outOf: Double, minutes: Int, weakAreas: String
@@ -114,6 +132,7 @@ struct SubjectDTO: Codable {
     var name: String, order: Int, baseline: Double, targetGrade: String, confidence: Int, understanding: Int
     var recentMark: Double, weakAreas: String, resources: String, pastPaperExperience: String
     var units: [UnitDTO], papers: [PaperDTO]
+    var program: SubjectProgramDTO? = nil
 }
 
 struct ProjectMilestoneDTO: Codable { var title: String, minutes: Int, due: Date, order: Int, isDone: Bool }
@@ -130,11 +149,13 @@ struct TaskDTO: Codable {
     var uid: UUID, day: Date, title: String, notes: String, categoryRaw: String, start: Int, end: Int, priorityRaw: Int
     var statusRaw: String, isFixed: Bool, movedTo: Date?, subjectName: String, linkedID: UUID?, part: Int, parts: Int
     var missReason: String
+    var lessonID: UUID? = nil
 }
 
 struct SessionDTO: Codable {
     var start: Date, plannedMinutes: Int, minutes: Int, categoryRaw: String, title: String, subjectName: String
     var taskID: UUID?, linkedID: UUID?, fromTimer: Bool, distractions: Int
+    var uid: UUID? = nil, lessonID: UUID? = nil, studyTypeRaw: String? = nil, notes: String? = nil
 }
 
 struct HabitDTO: Codable {
@@ -203,6 +224,17 @@ struct PeriodReviewDTO: Codable { var key: String, completedAt: Date, notes: Str
 enum BackupService {
     static func all<T: PersistentModel>(_ type: T.Type, _ context: ModelContext) -> [T] { Records.all(type, in: context) }
 
+    static func lessonDTO(_ u: SyllabusUnit) -> LessonDTO {
+        let assessments = u.assessments.map {
+            AssessmentDTO(date: $0.date, score: $0.score, outOf: $0.outOf, isFollowUp: $0.isFollowUp, notes: $0.notes)
+        }
+        return LessonDTO(uid: u.uid, isProgramLesson: u.isProgramLesson, allocatedHours: u.allocatedHours,
+                         isPractice: u.isPractice, lessonStatusRaw: u.lessonStatusRaw, theoryDone: u.theoryDone,
+                         exercisesDone: u.exercisesDone, mistakesReviewed: u.mistakesReviewed,
+                         questionsDone: u.questionsDone, questionsTarget: u.questionsTarget,
+                         lessonNotes: u.lessonNotes, masteredAt: u.masteredAt, assessments: assessments)
+    }
+
     static func makeBackup(in context: ModelContext) -> BackupFile {
         var file = BackupFile(profile: ProfileDTO(Records.profile(in: context)))
         for reason in XPReason.allCases {
@@ -227,14 +259,16 @@ enum BackupService {
                                         notes: t.notes, statusRaw: t.statusRaw, isImported: t.isImported, accuracy: t.accuracy,
                                         mistakesSince: t.mistakesSince,
                                         subtopics: t.subtopics.map { SubtopicDTO(title: $0.title, order: $0.order, isDone: $0.isDone) })
-                           })
+                           }, lesson: lessonDTO(u))
                        },
                        papers: s.papers.map { p in
                            PaperDTO(uid: p.uid, title: p.title, date: p.date, marks: p.marks, outOf: p.outOf, minutes: p.minutes,
                                     weakAreas: p.weakAreas, kindRaw: p.kindRaw, year: p.year, paperType: p.paperType,
                                     questionsDone: p.questionsDone, questionsTotal: p.questionsTotal, mistakes: p.mistakes,
                                     ranOutOfTime: p.ranOutOfTime, weakTopicIDs: p.weakTopicIDs)
-                       })
+                       },
+                       program: SubjectProgramDTO(stageIndex: s.stageIndex, isFinalRevision: s.isFinalRevision,
+                                                  targetDays: s.targetDays, completedAt: s.completedAt))
         }
         file.projects = all(Project.self, context).map { p in
             ProjectDTO(uid: p.uid, title: p.title, details: p.details, deadline: p.deadline, priorityRaw: p.priorityRaw,
@@ -250,12 +284,14 @@ enum BackupService {
         file.tasks = all(PlanTask.self, context).map {
             TaskDTO(uid: $0.uid, day: $0.day, title: $0.title, notes: $0.notes, categoryRaw: $0.categoryRaw, start: $0.start,
                     end: $0.end, priorityRaw: $0.priorityRaw, statusRaw: $0.statusRaw, isFixed: $0.isFixed, movedTo: $0.movedTo,
-                    subjectName: $0.subjectName, linkedID: $0.linkedID, part: $0.part, parts: $0.parts, missReason: $0.missReason)
+                    subjectName: $0.subjectName, linkedID: $0.linkedID, part: $0.part, parts: $0.parts, missReason: $0.missReason,
+                    lessonID: $0.lessonID)
         }
         file.sessions = all(FocusSession.self, context).map {
             SessionDTO(start: $0.start, plannedMinutes: $0.plannedMinutes, minutes: $0.minutes, categoryRaw: $0.categoryRaw,
                        title: $0.title, subjectName: $0.subjectName, taskID: $0.taskID, linkedID: $0.linkedID,
-                       fromTimer: $0.fromTimer, distractions: $0.distractions)
+                       fromTimer: $0.fromTimer, distractions: $0.distractions, uid: $0.uid, lessonID: $0.lessonID,
+                       studyTypeRaw: $0.studyTypeRaw, notes: $0.notes)
         }
         file.habits = all(Habit.self, context).map {
             HabitDTO(title: $0.title, icon: $0.icon, order: $0.order, uid: $0.uid, frequencyRaw: $0.frequencyRaw,
@@ -319,6 +355,10 @@ enum BackupService {
         file.periodReviews = all(PeriodReview.self, context).map {
             PeriodReviewDTO(key: $0.key, completedAt: $0.completedAt, notes: $0.notes, nextFocus: $0.nextFocus)
         }
+        file.lectures = all(LectureRecord.self, context).map {
+            LectureDTO(date: $0.date, subjectName: $0.subjectName, minutes: $0.minutes, topic: $0.topic, notes: $0.notes)
+        }
+        file.audit = all(AuditEntry.self, context).map { AuditDTO(date: $0.date, kind: $0.kind, detail: $0.detail, reason: $0.reason) }
         return file
     }
 
@@ -374,6 +414,7 @@ enum BackupService {
         wipe(ReadinessSnapshot.self, context); wipe(EntertainmentSession.self, context); wipe(Skill.self, context)
         wipe(Achievement.self, context); wipe(Reward.self, context); wipe(RewardRedemption.self, context)
         wipe(JournalEntry.self, context); wipe(PeriodReview.self, context)
+        wipe(LessonAssessment.self, context); wipe(LectureRecord.self, context); wipe(AuditEntry.self, context)
     }
 
     static func restore(_ file: BackupFile, in context: ModelContext) {
@@ -392,11 +433,27 @@ enum BackupService {
             subject.baseline = s.baseline; subject.targetGrade = s.targetGrade; subject.confidence = s.confidence
             subject.understanding = s.understanding; subject.recentMark = s.recentMark; subject.weakAreas = s.weakAreas
             subject.resources = s.resources; subject.pastPaperExperience = s.pastPaperExperience
+            if let program = s.program {
+                subject.stageIndex = program.stageIndex; subject.isFinalRevision = program.isFinalRevision
+                subject.targetDays = program.targetDays; subject.completedAt = program.completedAt
+            }
             context.insert(subject)
             for u in s.units {
                 let unit = SyllabusUnit(title: u.title, order: u.order)
+                if let l = u.lesson {
+                    unit.uid = l.uid; unit.isProgramLesson = l.isProgramLesson; unit.allocatedHours = l.allocatedHours
+                    unit.isPractice = l.isPractice; unit.lessonStatusRaw = l.lessonStatusRaw; unit.theoryDone = l.theoryDone
+                    unit.exercisesDone = l.exercisesDone; unit.mistakesReviewed = l.mistakesReviewed
+                    unit.questionsDone = l.questionsDone; unit.questionsTarget = l.questionsTarget
+                    unit.lessonNotes = l.lessonNotes; unit.masteredAt = l.masteredAt
+                }
                 context.insert(unit)
                 unit.subject = subject
+                for a in u.lesson?.assessments ?? [] {
+                    let item = LessonAssessment(date: a.date, score: a.score, outOf: a.outOf, isFollowUp: a.isFollowUp, notes: a.notes)
+                    context.insert(item)
+                    item.unit = unit
+                }
                 for t in u.topics {
                     let topic = SyllabusTopic(title: t.title, order: t.order)
                     topic.uid = t.uid; topic.difficulty = t.difficulty; topic.understanding = t.understanding
@@ -447,7 +504,7 @@ enum BackupService {
                                 start: t.start, end: t.end)
             task.uid = t.uid; task.notes = t.notes; task.priorityRaw = t.priorityRaw; task.statusRaw = t.statusRaw
             task.isFixed = t.isFixed; task.movedTo = t.movedTo; task.subjectName = t.subjectName; task.linkedID = t.linkedID
-            task.part = t.part; task.parts = t.parts; task.missReason = t.missReason
+            task.part = t.part; task.parts = t.parts; task.missReason = t.missReason; task.lessonID = t.lessonID
             context.insert(task)
         }
         for s in file.sessions {
@@ -455,6 +512,8 @@ enum BackupService {
                                        category: TaskCategory(rawValue: s.categoryRaw) ?? .study, title: s.title)
             session.subjectName = s.subjectName; session.taskID = s.taskID; session.linkedID = s.linkedID
             session.fromTimer = s.fromTimer; session.distractions = s.distractions
+            session.uid = s.uid; session.lessonID = s.lessonID
+            session.studyTypeRaw = s.studyTypeRaw ?? ""; session.notes = s.notes ?? ""
             context.insert(session)
         }
         for h in file.habits {
@@ -581,7 +640,18 @@ enum BackupService {
             review.completedAt = r.completedAt; review.notes = r.notes; review.nextFocus = r.nextFocus
             context.insert(review)
         }
+        for l in file.lectures ?? [] {
+            context.insert(LectureRecord(date: l.date, subjectName: l.subjectName, minutes: l.minutes, topic: l.topic, notes: l.notes))
+        }
+        for a in file.audit ?? [] {
+            let entry = AuditEntry(kind: a.kind, detail: a.detail, reason: a.reason)
+            entry.date = a.date
+            context.insert(entry)
+        }
         try? context.save()
+        // Backups from before version 0.3 have no programme yet.
+        Migration.run(in: context)
+        if Records.profile(in: context).configVersion >= 3 { Program.install(in: context) }
         // No level-up celebration for XP that was already earned.
         let restoredXP = file.xp.reduce(0) { $0 + $1.amount }
         UserDefaults.standard.set(Levels.info(xp: restoredXP).index, forKey: "celebration.level")

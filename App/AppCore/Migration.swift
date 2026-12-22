@@ -5,7 +5,7 @@ import SwiftData
 /// Brings stored data up to date with the current version. Safe to run on every launch.
 @MainActor
 enum Migration {
-    static let configVersion = 2
+    static let configVersion = 3
     static let subjects = ["Combined Mathematics", "Physics", "ICT"]
 
     static var examDate: Date {
@@ -14,9 +14,17 @@ enum Migration {
 
     static func run(in context: ModelContext) {
         let profile = Records.profile(in: context)
-        if profile.configVersion < configVersion {
+        if profile.configVersion < 2 {
             applyPersonalConfiguration(profile, in: context)
-            profile.configVersion = configVersion
+            profile.configVersion = 2
+        }
+        if profile.configVersion < 3 {
+            // The 5,000-hour programme: strict order, lesson budgets and official syllabus topics.
+            if profile.studyStartDate == nil { profile.studyStartDate = Program.defaultStart }
+            profile.studyHourGoal = Int(StudyProgram.totalHours)
+            if profile.studyMinutesTarget == 180 { profile.studyMinutesTarget = 480 }
+            Program.install(in: context)
+            profile.configVersion = 3
         }
         for habit in Records.all(Habit.self, in: context) where habit.uid == nil {
             habit.uid = UUID()

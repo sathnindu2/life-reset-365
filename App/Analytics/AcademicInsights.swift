@@ -12,11 +12,15 @@ extension Insights {
         Records.all(FocusSession.self, in: context).filter { $0.category.isAcademic }
     }
 
+    /// Counts independent study since the programme's start date against the programme budget.
     static func hourReport(in context: ModelContext) -> HourTargetReport {
         let profile = Records.profile(in: context)
-        let minutes = studySessions(in: context).reduce(0) { $0 + $1.minutes }
-        let daysLeft = profile.daysToExam ?? profile.daysLeft
-        return StudyHourPlanner.report(doneMinutes: minutes, goalHours: profile.studyHourGoal, daysLeft: daysLeft)
+        let minutes = Program.countedSessions(in: context).reduce(0) { $0 + $1.minutes }
+        let budget = Program.budgetHours(in: context)
+        let goal = budget > 0 ? Int(budget.rounded()) : profile.studyHourGoal
+        let from = max(Date.now.startOfDay, Program.studyStart(in: context))
+        let daysLeft = profile.examDate.map { $0.days(since: from) } ?? profile.daysLeft
+        return StudyHourPlanner.report(doneMinutes: minutes, goalHours: goal, daysLeft: daysLeft)
     }
 
     /// Days on which any study was logged, as day indexes.

@@ -436,3 +436,82 @@ final class ReadinessSnapshot {
         self.value = value
     }
 }
+
+// MARK: - Study programme
+
+enum StudyType: String, CaseIterable, Identifiable {
+    case theory, practice, revision, pastPaper, assessment, errorCorrection
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .theory: return "Theory"
+        case .practice: return "Exercises"
+        case .revision: return "Revision"
+        case .pastPaper: return "Past paper"
+        case .assessment: return "Assessment"
+        case .errorCorrection: return "Error correction"
+        }
+    }
+
+    var category: TaskCategory {
+        switch self {
+        case .theory, .practice, .assessment: return .study
+        case .revision, .errorCorrection: return .revision
+        case .pastPaper: return .pastPaper
+        }
+    }
+}
+
+@Model
+final class LessonAssessment {
+    var date: Date = Date.now
+    var score: Double = 0
+    var outOf: Double = 100
+    var isFollowUp: Bool = false
+    var notes: String = ""
+    var unit: SyllabusUnit?
+
+    init(date: Date, score: Double, outOf: Double, isFollowUp: Bool, notes: String) {
+        self.date = date
+        self.score = score
+        self.outOf = outOf
+        self.isFollowUp = isFollowUp
+        self.notes = notes
+    }
+
+    var percent: Double { outOf > 0 ? score / outOf * 100 : 0 }
+}
+
+/// University or tuition lectures. Tracked apart from independent study and never counted in the hour budget.
+@Model
+final class LectureRecord {
+    var date: Date = Date.now
+    var subjectName: String = ""
+    var minutes: Int = 60
+    var topic: String = ""
+    var notes: String = ""
+
+    init(date: Date, subjectName: String, minutes: Int, topic: String, notes: String) {
+        self.date = date
+        self.subjectName = subjectName
+        self.minutes = minutes
+        self.topic = topic
+        self.notes = notes
+    }
+}
+
+/// A record of every correction to a study session or the hour budget.
+@Model
+final class AuditEntry {
+    var date: Date = Date.now
+    var kind: String = ""
+    var detail: String = ""
+    var reason: String = ""
+
+    init(kind: String, detail: String, reason: String) {
+        self.kind = kind
+        self.detail = detail
+        self.reason = reason
+    }
+}

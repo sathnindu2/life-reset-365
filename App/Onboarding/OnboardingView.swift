@@ -82,7 +82,7 @@ private struct WelcomeStep: View {
                     .secondaryText()
             }
             Section {
-                Label("Your setup is filled in: Combined Maths, Physics and ICT, the exam on 23 July 2028, a \(profile.ambition), \(profile.studyHourGoal.formatted()) study hours, gym \(profile.gymWeeklyTarget)× a week and \(profile.entertainmentMinutes) minutes of free time a day. Change anything here or later in Profile.",
+                Label("Your setup is filled in: Combined Maths, Physics and ICT, the exam on 23 July 2028, a \(profile.ambition), a \(profile.studyHourGoal.formatted())-hour study budget from 1 January 2027, gym \(profile.gymWeeklyTarget)× a week and \(profile.entertainmentMinutes) minutes of free time a day. Change anything here or later in Profile.",
                       systemImage: "checkmark.seal")
                     .font(.footnote)
             }
@@ -231,10 +231,10 @@ private struct SubjectsStep: View {
     var body: some View {
         Form {
             Section {
-                Text("Add each syllabus now or later from the Study tab. Paste it from the official document, because the app never makes up topics.")
+                Text("Combined Mathematics and Physics already have their lessons and the topics from the official NIE syllabus. ICT has its lessons; paste its syllabus topics if you have them. You study the subjects in order: Combined Mathematics, then Physics, then ICT, then final revision.")
                     .secondaryText()
             }
-            ForEach(subjects) { subject in
+            ForEach(subjects.filter { !$0.isFinalRevision }) { subject in
                 SubjectSetupSection(subject: subject) { importing = subject }
             }
         }

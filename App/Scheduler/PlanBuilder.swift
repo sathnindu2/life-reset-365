@@ -12,6 +12,8 @@ struct StudyChoice: Codable, Identifiable, Equatable {
     var topicID: UUID?
     var topicTitle: String = ""
     var goal: String = ""
+    var lessonID: UUID?
+    var lessonTitle: String = ""
 
     var mode: TaskCategory { TaskCategory(rawValue: modeRaw) ?? .study }
 }
@@ -89,6 +91,7 @@ struct BlockMeta: Equatable {
     var subject = ""
     var linkedID: UUID?
     var notes = ""
+    var lessonID: UUID?
 }
 
 struct DraftPlan {
@@ -136,18 +139,13 @@ enum PlanBuilder {
         answers.gymMinutes = profile.gymMinutes
 
         let subjects = Records.all(Subject.self, in: context).sorted { $0.order < $1.order }
-        let needs = subjects.map { subject -> SubjectNeed in
-            let open = subject.remainingTopics
-            let difficulty = open.isEmpty ? 3 : Double(open.reduce(0) { $0 + $1.difficulty }) / Double(open.count)
-            let pace = Insights.pace(for: subject, profile: profile)
-            return SubjectNeed(name: subject.name, topicsRemaining: open.count, averageDifficulty: difficulty,
-                               behindBy: pace.map { $0.expected - $0.actual } ?? 0)
-        }
-        let minutes = StudyAllocator.allocate(minutes: profile.studyMinutesTarget, subjects: needs)
-        answers.study = subjects.map { subject in
-            let next = subject.nextTopics.first
-            return StudyChoice(subject: subject.name, minutes: minutes[subject.name] ?? 0,
-                               topicID: next?.uid, topicTitle: next?.title ?? "")
+        // Subjects are studied one at a time, so all new study goes to the active stage's current lesson.
+        if let active = Program.activeSubject(in: context) {
+            let lesson = Program.currentLesson(active)
+            let topic = lesson?.sortedTopics.first { !$0.isCompleted }
+            answers.study = [StudyChoice(subject: active.name, minutes: profile.studyMinutesTarget,
+                                         topicID: topic?.uid, topicTitle: topic?.title ?? "",
+                                         lessonID: lesson?.uid, lessonTitle: lesson?.title ?? "")]
         }
 
         let dayAfter = day.startOfDay.adding(days: 1)
@@ -278,9 +276,10 @@ enum PlanBuilder {
         }
 
         for choice in answers.study {
-            let title = choice.topicTitle.isEmpty ? choice.subject : "\(choice.subject): \(choice.topicTitle)"
+            let detail = choice.topicTitle.isEmpty ? choice.lessonTitle : choice.topicTitle
+            let title = detail.isEmpty ? choice.subject : "\(choice.subject): \(detail)"
             add(FlexibleTask(title: title, category: choice.mode, minutes: choice.minutes, priority: .high),
-                BlockMeta(subject: choice.subject, linkedID: choice.topicID, notes: choice.goal))
+                BlockMeta(subject: choice.subject, linkedID: choice.topicID, notes: choice.goal, lessonID: choice.lessonID))
         }
         for revision in answers.revisions where revision.include {
             add(FlexibleTask(title: "Revise \(revision.title)", category: .revision, minutes: 20, priority: .medium),
@@ -346,6 +345,9 @@ enum PlanBuilder {
         if answers.isRecoveryDay {
             notes.append("Recovery day: only the essentials are planned, and nothing is held against you.")
         }
+        if let active = Program.activeSubject(in: context) {
+            notes.append("Only \(active.name) gets new study: subjects are done in order, and the next one unlocks when every lesson is finished.")
+        }
         let study = answers.study.filter { $0.minutes > 0 }.sorted { $0.minutes > $1.minutes }
         if let top = study.first, study.count > 1 {
             let subject = Records.all(Subject.self, in: context).first { $0.name == top.subject }
@@ -393,7 +395,8 @@ enum PlanBuilder {
                                         canSplit: task.category != .fitness)
                 merged[key] = item
                 order.append(key)
-                meta[item.id] = BlockMeta(subject: task.subjectName, linkedID: task.linkedID, notes: task.notes)
+                meta[item.id] = BlockMeta(subject: task.subjectName, linkedID: task.linkedID, notes: task.notes,
+                                          lessonID: task.lessonID)
             }
         }
         let profile = Records.profile(in: context)
@@ -463,6 +466,7 @@ enum PlanBuilder {
             task.parts = block.parts
             task.subjectName = info.subject
             task.linkedID = info.linkedID
+            task.lessonID = info.lessonID
             task.notes = info.notes
             context.insert(task)
         }

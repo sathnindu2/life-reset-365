@@ -11,13 +11,14 @@ struct StudyView: View {
     var body: some View {
         NavigationStack {
             Page {
-                summary
+                ProgramSummaryCard()
                 AcademicTools()
                 revisions
                 ForEach(subjects) { subject in
                     NavigationLink(value: subject) { SubjectCard(subject: subject, profile: profiles.first) }
                         .buttonStyle(.plain)
                 }
+                summary
                 StudyHoursChart(sessions: sessions.filter { $0.category.isAcademic })
             }
             .navigationTitle("Academics")
@@ -83,13 +84,19 @@ private struct RevisionRow: View {
 }
 
 private struct SubjectCard: View {
+    @Environment(\.modelContext) private var context
     var subject: Subject
     var profile: UserProfile?
 
     var body: some View {
         let pace = profile.flatMap { Insights.pace(for: subject, profile: $0) }
+        let state = Program.state(of: subject, in: context)
         Card {
             HStack {
+                if let state {
+                    Image(systemName: state == .completed ? "checkmark.circle.fill" : state == .active ? "play.circle.fill" : "lock.fill")
+                        .foregroundStyle(state == .completed ? Theme.green : state == .active ? Theme.purple : Theme.secondary)
+                }
                 Text(subject.name).font(.headline)
                 Spacer()
                 if let pace {
@@ -107,8 +114,19 @@ private struct SubjectCard: View {
                 if let next = subject.nextTopics.first {
                     Label("Next: \(next.title)", systemImage: "arrow.right.circle").font(.subheadline)
                 }
-            } else {
-                Text("No topics yet").secondaryText()
+            }
+            if state != nil {
+                let lessons = subject.lessons
+                Text("\(lessons.filter { $0.isSatisfied }.count) of \(lessons.count) lessons finished · \(String(format: "%.0f", subject.budgetHours)) h budget")
+                    .secondaryText()
+                if state == .locked {
+                    Text("Locked until \(Program.blocker(of: subject, in: context) ?? "the previous subject") is finished")
+                        .font(.caption).foregroundStyle(Theme.amber)
+                } else if state == .active, let lesson = Program.currentLesson(subject) {
+                    Label("Current lesson: \(lesson.title)", systemImage: "arrow.right.circle").font(.subheadline)
+                }
+            } else if pace == nil {
+                Text(subject.topics.isEmpty ? "No topics yet" : "\(subject.remainingTopics.count) topics left").secondaryText()
             }
         }
     }
@@ -178,7 +196,7 @@ struct SubjectView: View {
                     .padding(.vertical, 4)
                 }
                 .listRowBackground(Theme.card)
-            } else {
+            } else if !subject.isFinalRevision && subject.topics.isEmpty {
                 Section {
                     Text("Paste the topic list from the official syllabus. Nothing is filled in for you, so what you track is what you will be examined on.")
                         .secondaryText()
@@ -201,7 +219,9 @@ struct SubjectView: View {
             }
             .listRowBackground(Theme.card)
 
-            ForEach(subject.sortedUnits) { unit in
+            if subject.stageIndex >= 0 { lessonsSection }
+
+            ForEach(subject.sortedUnits.filter { !$0.isProgramLesson }) { unit in
                 Section(unit.title) {
                     ForEach(unit.sortedTopics) { topic in TopicRow(topic: topic) }
                         .onDelete { offsets in
@@ -239,6 +259,34 @@ struct SubjectView: View {
             Button("Add") { addTopic(to: unit) }
             Button("Cancel", role: .cancel) { newTopic = "" }
         }
+    }
+
+    @ViewBuilder private var lessonsSection: some View {
+        let state = Program.state(of: subject, in: context)
+        let counted = Program.countedSessions(in: context)
+        let budget = Program.budget(subject: subject, counted)
+        Section {
+            if state == .locked {
+                Label("Locked until \(Program.blocker(of: subject, in: context) ?? "the previous subject") is finished. Hours alone never unlock it.",
+                      systemImage: "lock.fill")
+                    .foregroundStyle(Theme.amber)
+            }
+            LabeledContent("Hours", value: "\(String(format: "%.1f", budget.spent)) of \(String(format: "%.0f", budget.allocated)) · \(String(format: "%.0f", budget.remaining)) left")
+            if let target = Program.targetDate(subject, in: context), state != .completed {
+                LabeledContent("\(subject.targetDays)-day target", value: target.formatted(date: .abbreviated, time: .omitted))
+            }
+            ForEach(subject.lessons) { lesson in
+                NavigationLink { LessonView(lesson: lesson) } label: {
+                    LessonRow(lesson: lesson, spentHours: Program.budget(lesson: lesson, counted).spent)
+                }
+            }
+        } header: {
+            Text("Lessons, in order")
+        } footer: {
+            Text(subject.isFinalRevision ? "Final revision is finished when every activity is completed."
+                 : "Content lessons must be mastered, and practice lessons completed, before the next subject unlocks.")
+        }
+        .listRowBackground(Theme.card)
     }
 
     private var papers: some View {
@@ -297,7 +345,7 @@ struct SubjectView: View {
     }
 }
 
-private struct TopicRow: View {
+struct TopicRow: View {
     @Environment(\.modelContext) private var context
     var topic: SyllabusTopic
 
@@ -476,10 +524,12 @@ struct AcademicTools: View {
                 }
             }
             .buttonStyle(.bordered)
-            NavigationLink { StudyHoursView() } label: { Label("Study-hour challenge", systemImage: "hourglass") }
+            NavigationLink { StudyHoursView() } label: { Label("Hours by subject and week", systemImage: "chart.bar") }
             NavigationLink { ExamsView() } label: { Label("Past papers and mock exams", systemImage: "doc.text.fill") }
             NavigationLink { ReadinessView() } label: { Label("District Rank readiness", systemImage: "chart.line.uptrend.xyaxis") }
-            NavigationLink { StudySessionsView() } label: { Label("Session history", systemImage: "clock.arrow.circlepath") }
+            NavigationLink { ProgramDashboardView() } label: { Label("5,000-hour programme", systemImage: "hourglass.bottomhalf.filled") }
+            NavigationLink { LecturesView() } label: { Label("Lectures", systemImage: "person.wave.2") }
+            NavigationLink { StudySessionsView() } label: { Label("Sessions and corrections", systemImage: "clock.arrow.circlepath") }
         }
         .fullScreenCover(isPresented: $isTiming) { StudyTimerStart() }
         .sheet(isPresented: $isLogging) { ManualStudyEditor() }
