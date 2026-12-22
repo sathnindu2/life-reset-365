@@ -69,7 +69,8 @@ enum Reminders {
         for project in Records.all(Project.self, in: context).filter({ !$0.isDone })
             .sorted(by: { $0.deadline < $1.deadline }).prefix(6) {
             let left = project.deadline.days(since: today)
-            for offset in ProjectPlanner.alertOffsets(daysUntilDeadline: left) {
+            let enabled = ProjectAlerts.enabled
+            for offset in ProjectPlanner.alertOffsets(daysUntilDeadline: left) where enabled.contains(offset) {
                 let when = project.deadline.startOfDay.adding(days: -offset).addingTimeInterval(8 * 3600)
                 let due = offset == 0 ? "today" : offset == 1 ? "tomorrow" : "in \(offset) days"
                 if let request = once("project-\(project.uid)-\(offset)", at: when,
@@ -104,5 +105,26 @@ enum Reminders {
         let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         return UNNotificationRequest(identifier: id, content: content(title, body),
                                      trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
+    }
+}
+
+/// Which deadline alerts to send: days before the deadline, 0 meaning on the day.
+enum ProjectAlerts {
+    static let key = "reminders.projectAlerts"
+    static let all = [7, 3, 1, 0]
+
+    static var enabled: Set<Int> {
+        guard let stored = UserDefaults.standard.string(forKey: key) else { return Set(all) }
+        return Set(stored.split(separator: ",").compactMap { Int($0) })
+    }
+
+    static func set(_ offset: Int, on: Bool) {
+        var current = enabled
+        if on { current.insert(offset) } else { current.remove(offset) }
+        UserDefaults.standard.set(current.sorted().map(String.init).joined(separator: ","), forKey: key)
+    }
+
+    static func label(_ offset: Int) -> String {
+        offset == 0 ? "On the deadline" : offset == 1 ? "1 day before" : "\(offset) days before"
     }
 }

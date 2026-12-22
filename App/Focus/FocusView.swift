@@ -165,6 +165,7 @@ struct FocusView: View {
                     dismiss()
                 }
             }
+            BreakTimer()
             Button("Close") { dismiss() }
         }
     }
@@ -215,5 +216,40 @@ struct FocusView: View {
         XP.syncFocus(on: focus.startedAt, in: context)
         TaskActions.syncProject(focus.linkedID, in: context)
         try? context.save()
+    }
+}
+
+/// A short break after a focus session, with a notification when it's over.
+private struct BreakTimer: View {
+    @State private var length = 10
+    @State private var endsAt: Date?
+
+    var body: some View {
+        if let endsAt {
+            TimelineView(.periodic(from: .now, by: 1)) { timeline in
+                let left = max(0, Int(endsAt.timeIntervalSince(timeline.date)))
+                Text(left == 0 ? "Break's over" : String(format: "Break: %d:%02d", left / 60, left % 60))
+                    .font(.title3.monospacedDigit())
+            }
+        } else {
+            HStack {
+                Picker("Break", selection: $length) {
+                    ForEach([5, 10, 15, 20], id: \.self) { Text("\($0) min").tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Button("Start break") {
+                    let end = Date.now.addingTimeInterval(TimeInterval(length * 60))
+                    endsAt = end
+                    let content = UNMutableNotificationContent()
+                    content.title = "Break's over"
+                    content.body = "Back to it when you're ready."
+                    content.sound = .default
+                    UNUserNotificationCenter.current().add(UNNotificationRequest(
+                        identifier: "break-end", content: content,
+                        trigger: UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(length * 60), repeats: false)))
+                }
+                .buttonStyle(.bordered)
+            }
+        }
     }
 }

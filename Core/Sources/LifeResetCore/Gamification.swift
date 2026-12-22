@@ -9,7 +9,7 @@ public enum CharacterStat: String, Codable, CaseIterable, Sendable {
 public enum XPReason: String, Codable, CaseIterable, Sendable {
     case focusSession, topicCompleted, pastPaper, businessTask, workout
     case dailyHabits, projectCompleted, weeklyReview, scheduledTask, timedFocus, sleepTarget, dailyReview
-    case habitDone, milestoneDone, monthlyReview
+    case habitDone, milestoneDone, monthlyReview, weeklyChallenge
 
     public var defaultXP: Int {
         switch self {
@@ -28,6 +28,7 @@ public enum XPReason: String, Codable, CaseIterable, Sendable {
         case .habitDone: return 30
         case .milestoneDone: return 25
         case .monthlyReview: return 100
+        case .weeklyChallenge: return 60
         }
     }
 
@@ -37,7 +38,8 @@ public enum XPReason: String, Codable, CaseIterable, Sendable {
         case .timedFocus: return .focus
         case .businessTask, .projectCompleted: return .entrepreneur
         case .workout: return .strength
-        case .dailyHabits, .weeklyReview, .scheduledTask, .dailyReview, .habitDone, .milestoneDone, .monthlyReview:
+        case .dailyHabits, .weeklyReview, .scheduledTask, .dailyReview, .habitDone, .milestoneDone, .monthlyReview,
+             .weeklyChallenge:
             return .discipline
         case .sleepTarget: return .recovery
         }
@@ -60,6 +62,7 @@ public enum XPReason: String, Codable, CaseIterable, Sendable {
         case .habitDone: return "Daily habit"
         case .milestoneDone: return "Goal milestone"
         case .monthlyReview: return "Monthly review"
+        case .weeklyChallenge: return "Weekly challenge"
         }
     }
 }

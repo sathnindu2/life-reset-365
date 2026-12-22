@@ -26,6 +26,8 @@ targets:
           - UIInterfaceOrientationPortrait
         UIUserInterfaceStyle: Dark
         ITSAppUsesNonExemptEncryption: false
+        NSCalendarsFullAccessUsageDescription: Life Reset reads your calendar so plans avoid your events, and adds a day's plan to your calendar only when you ask.
+        NSCalendarsUsageDescription: Life Reset reads your calendar so plans avoid your events, and adds a day's plan to your calendar only when you ask.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lifereset365.app

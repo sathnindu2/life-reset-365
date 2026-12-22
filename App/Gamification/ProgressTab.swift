@@ -13,6 +13,7 @@ struct ProgressTab: View {
     var body: some View {
         Page {
             character
+            WeeklyChallengesCard()
             moreLinks
             scoreCard
             stats

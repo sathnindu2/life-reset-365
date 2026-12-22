@@ -193,7 +193,7 @@ enum TaskActions {
         project.isDone = done
         project.completedAt = done ? .now : nil
         if done {
-            let stat: CharacterStat = project.kind == .academic ? .intelligence : .entrepreneur
+            let stat: CharacterStat = project.kind.isSchoolWork ? .intelligence : project.kind == .business ? .entrepreneur : .discipline
             XP.award(.projectCompleted, key: "project-\(project.uid)", note: project.title, stat: stat, in: context)
         } else {
             XP.revoke("project-\(project.uid)", in: context)

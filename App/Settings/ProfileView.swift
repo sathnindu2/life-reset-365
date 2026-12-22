@@ -49,6 +49,8 @@ struct ProfileView: View {
                         NavigationLink { ReminderSettings(profile: profile) } label: { Label("Reminders", systemImage: "bell") }
                         NavigationLink { XPSettings() } label: { Label("XP rewards", systemImage: "bolt") }
                         NavigationLink { SoundSettingsView() } label: { Label("Sound and haptics", systemImage: "speaker.wave.2") }
+                        NavigationLink { AppearanceSettings() } label: { Label("Appearance", systemImage: "paintpalette") }
+                        NavigationLink { CalendarSettings() } label: { Label("Apple Calendar", systemImage: "calendar.badge.plus") }
                         NavigationLink { DataManagementView() } label: {
                             Label("Backup, export and reset", systemImage: "externaldrive")
                         }
@@ -66,15 +68,26 @@ struct ProfileView: View {
 private struct ReminderSettings: View {
     @Environment(\.modelContext) private var context
     @Bindable var profile: UserProfile
+    @State private var alerts = ProjectAlerts.enabled
 
     var body: some View {
         Form {
             Section { ReminderToggle(profile: profile) }
             if profile.remindersOn {
+                Section("Project deadlines") {
+                    ForEach(ProjectAlerts.all, id: \.self) { offset in
+                        Toggle(ProjectAlerts.label(offset), isOn: Binding(
+                            get: { alerts.contains(offset) },
+                            set: { isOn in
+                                ProjectAlerts.set(offset, on: isOn)
+                                alerts = ProjectAlerts.enabled
+                            }))
+                    }
+                }
                 Section {
                     Toggle("Weekly and monthly review", isOn: $profile.reviewReminders)
                 } footer: {
-                    Text("Habit reminders are set on each habit in Lifestyle > Manage habits. Project alerts come 7, 3 and 1 days before and on the deadline.")
+                    Text("Habit reminders are set on each habit in Lifestyle > Manage habits.")
                 }
             }
         }
@@ -96,7 +109,7 @@ private struct AboutView: View {
             Section("Not available, and why") {
                 Label("Automatic Screen Time tracking needs Apple's Family Controls permission, which only App Store apps get. Logging is manual.", systemImage: "iphone.slash")
                 Label("The online AI assistant needs a small server to keep an API key secret. The built-in assistant answers offline from your data.", systemImage: "network.slash")
-                Label("Apple Calendar and Apple Health aren't connected yet.", systemImage: "calendar.badge.exclamationmark")
+                Label("Apple Health isn't connected yet. Apple Calendar is optional: turn it on in Profile > Apple Calendar.", systemImage: "heart.text.square")
                 Label("District Rank readiness is a trend from your own results. District cut-offs aren't in the app, and no score guarantees a rank.", systemImage: "chart.line.uptrend.xyaxis")
             }
             Section("Syllabus") {

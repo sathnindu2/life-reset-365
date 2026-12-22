@@ -96,5 +96,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" LifeReset365.ipa first-launch.png --title "Build ${{ github.run_number }}" \
+          gh release create "$TAG" LifeReset365.ipa first-launch.png tab-*.png --title "Build ${{ github.run_number }}" \
             --notes "Unsigned app file for sideloading." --target "$GITHUB_SHA"

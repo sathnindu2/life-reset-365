@@ -428,6 +428,7 @@ enum PlanBuilder {
                                     travelMinutes: commitment.travelMinutes))
             meta[commitment.uid] = BlockMeta(linkedID: commitment.uid)
         }
+        fixed += CalendarService.fixedBlocks(on: day)
         for block in oneOffs where !finishedIDs.contains(block.id) {
             fixed.append(block)
             meta[block.id] = BlockMeta(linkedID: block.id)

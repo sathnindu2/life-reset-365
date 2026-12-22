@@ -62,5 +62,5 @@ Choose your team under Signing & Capabilities, then press Run.
 ## Not built yet
 
 - Online AI assistant, which needs a small server to keep the API key secret. The offline assistant answers from local data.
-- Apple Calendar and Apple Health.
+- Apple Health. (Apple Calendar is optional and can be turned on in Profile.)
 - Automatic Screen Time, which needs Apple's Family Controls permission. Logging is manual.

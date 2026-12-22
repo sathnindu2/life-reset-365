@@ -58,6 +58,8 @@ private struct DayTimeline: View {
     @Query private var arriving: [PlanTask]
     @State private var selected: PlanTask?
     @State private var focusing: PlanTask?
+    @State private var isAddingToCalendar = false
+    @State private var calendarMessage: String?
     var day: Date
     var onPlan: (PlanTarget) -> Void
 
@@ -94,10 +96,28 @@ private struct DayTimeline: View {
                             onPlan(PlanTarget(day: day))
                         }
                         .padding(.top, 8)
+                        if CalendarService.hasAccess {
+                            Button("Add this day to Apple Calendar", systemImage: "calendar.badge.plus") { isAddingToCalendar = true }
+                                .font(.footnote)
+                        }
                     }
                 }
             }
             .padding(16)
+        }
+        .confirmationDialog("Add the planned blocks of this day to your default calendar? Your existing events aren't changed.",
+                            isPresented: $isAddingToCalendar, titleVisibility: .visible) {
+            Button("Add to Calendar") {
+                do {
+                    let count = try CalendarService.add(visible)
+                    calendarMessage = "Added \(count) events."
+                } catch {
+                    calendarMessage = "The calendar couldn't be updated."
+                }
+            }
+        }
+        .alert(calendarMessage ?? "", isPresented: Binding(get: { calendarMessage != nil }, set: { if !$0 { calendarMessage = nil } })) {
+            Button("OK", role: .cancel) {}
         }
         .sheet(item: $selected) { task in
             TaskSheet(task: task) { focusing = task }

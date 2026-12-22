@@ -5,6 +5,7 @@ import SwiftUI
 @main
 struct LifeResetApp: App {
     private let container: Result<ModelContainer, Error>
+    @AppStorage(AccentChoice.key) private var accent = AccentChoice.purple.rawValue
 
     init() {
         container = Result { try ModelContainer(for: Schema(AppSchema.models)) }
@@ -23,7 +24,7 @@ struct LifeResetApp: App {
                 }
             }
             .preferredColorScheme(.dark)
-            .tint(Theme.purple)
+            .tint(AccentChoice(rawValue: accent)?.color ?? Theme.purple)
         }
     }
 }
@@ -126,10 +127,12 @@ struct MainTabs: View {
         .overlay { celebration }
         .onAppear {
             Insights.evaluateAchievements(in: context)
+            WeeklyChallenges.award(in: context)
             if shownLevel < 0 { shownLevel = Levels.info(xp: xp).index }
         }
         .onChange(of: xp) { _, value in
             Insights.evaluateAchievements(in: context)
+            WeeklyChallenges.award(in: context)
             let level = Levels.info(xp: value)
             if level.index > shownLevel {
                 levelUp = level.title

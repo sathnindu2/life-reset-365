@@ -151,7 +151,7 @@ struct ProjectEditor: View {
     @State private var title = ""
     @State private var details = ""
     @State private var deadline = Date.now.startOfDay.adding(days: 7)
-    @State private var kind: ProjectKind = .academic
+    @State private var kind: ProjectKind = .assignment
     @State private var priority = PriorityLevel.high.rawValue
     @State private var estimated = 180
     @State private var alreadyDone = 0

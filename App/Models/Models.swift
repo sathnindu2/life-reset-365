@@ -317,9 +317,17 @@ final class PastPaper {
 // MARK: - Projects
 
 enum ProjectKind: String, CaseIterable, Identifiable {
-    case academic, business, personal
+    case assignment, report, presentation, programming, research, academic, business, personal
     var id: String { rawValue }
-    var label: String { rawValue.capitalized }
+
+    var label: String {
+        switch self {
+        case .academic: return "Other school work"
+        default: return rawValue.capitalized
+        }
+    }
+
+    var isSchoolWork: Bool { self != .business && self != .personal }
 }
 
 @Model
