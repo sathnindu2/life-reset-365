@@ -4,7 +4,15 @@ A personal iPhone app for A/L study, projects, business, fitness and daily habit
 
 ## Status
 
-Version 0.1 covers Phases 1 to 3 of the plan, plus basic tracking and XP. It compiles, its 28 engine tests pass, and it opens in the iPhone simulator. The screens after the first one have not been tested by hand yet.
+Version 0.2. Seven sections: Home, Planner, Academics, Goals, Lifestyle, Business and Profile.
+
+- Your setup is pre-filled: Combined Mathematics, Physics and ICT, the A/L exam on 23 July 2028, a District Rank ambition, 6,000 study hours, gym 4 times a week, 90 minutes of free time and 3 litres of water. All of it can be changed.
+- Academics: topic statuses, study timer and manual logging, the 6,000-hour dashboard, past papers, mocks and District Rank readiness.
+- Goals: long-term goals with yearly to daily milestones that feed the evening plan.
+- Lifestyle: gym with sets and reps, routines, water, sleep, habits, free time, social media, skills and journal.
+- Business: activities, customers, follow-ups, revenue and analytics.
+- Progress: XP, levels, ranks, achievements, the reward shop, Life Score, and weekly and monthly reviews.
+- Offline assistant, global search, JSON backup and restore, CSV export, and three reset options.
 
 ## Build it without a Mac
 
@@ -53,11 +61,6 @@ Choose your team under Signing & Capabilities, then press Run.
 
 ## Not built yet
 
-- AI chat assistant, which needs a small server to keep the API key secret
-- Weekly and monthly reports
-- Achievements and reward shop
-- Business dashboard with revenue and customers
-- Journal and search
-- Backup, restore and export
-- Apple Calendar and Apple Health
-- Automatic Screen Time, which needs Apple's approval. Logging is manual for now.
+- Online AI assistant, which needs a small server to keep the API key secret. The offline assistant answers from local data.
+- Apple Calendar and Apple Health.
+- Automatic Screen Time, which needs Apple's Family Controls permission. Logging is manual.
