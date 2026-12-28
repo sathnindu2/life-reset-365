@@ -62,6 +62,16 @@ jobs:
               --predicate 'process == "LifeReset365" AND (messageType == fault OR messageType == error)' >> app-errors.log || true
             xcrun simctl spawn "$DEVICE" launchctl list | grep "$BUNDLE_ID" || { echo "Crashed on $TAB"; exit 1; }
           done
+          # A plan day, the focus timer and the plan dashboard.
+          for SCREEN in planday focus plan; do
+            xcrun simctl terminate "$DEVICE" "$BUNDLE_ID" || true
+            xcrun simctl launch "$DEVICE" "$BUNDLE_ID" -skipOnboarding -screen "$SCREEN"
+            sleep 25
+            xcrun simctl io "$DEVICE" screenshot "screen-$SCREEN.png"
+            xcrun simctl spawn "$DEVICE" log show --last 40s --style compact \
+              --predicate 'process == "LifeReset365" AND (messageType == fault OR messageType == error)' >> app-errors.log || true
+            xcrun simctl spawn "$DEVICE" launchctl list | grep "$BUNDLE_ID" || { echo "Crashed on $SCREEN"; exit 1; }
+          done
 
       - name: Build for iPhone
         run: |
@@ -91,6 +101,7 @@ jobs:
           path: |
             first-launch.png
             tab-*.png
+            screen-*.png
             app-errors.log
             build-*.log
 
@@ -99,5 +110,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
-          gh release create "$TAG" LifeReset365.ipa first-launch.png tab-*.png app-errors.log --title "Build ${{ github.run_number }}" \
+          gh release create "$TAG" LifeReset365.ipa first-launch.png tab-*.png screen-*.png app-errors.log --title "Build ${{ github.run_number }}" \
             --notes "Unsigned app file for sideloading." --target "$GITHUB_SHA"

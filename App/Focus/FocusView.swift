@@ -82,7 +82,7 @@ struct FocusView: View {
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.background)
+            .background(FocusBackdrop().ignoresSafeArea())
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(active == nil ? "Close" : "Hide") { dismiss() }
@@ -102,6 +102,7 @@ struct FocusView: View {
 
     private var setup: some View {
         VStack(spacing: 20) {
+            FocusRing(progress: 0, time: "\(minutes):00", caption: "Focus time", size: 190)
             Picker("Length", selection: $minutes) {
                 ForEach([25, 45, 50, 60], id: \.self) { Text("\($0) min").tag($0) }
             }
@@ -110,11 +111,21 @@ struct FocusView: View {
             Text("This app can't block other apps. Turn on a Focus in Control Centre to silence them.")
                 .secondaryText()
                 .multilineTextAlignment(.center)
-            PrimaryButton("Start", icon: "play.fill") {
+            Button {
                 update(ActiveFocus(title: title, categoryRaw: category.rawValue, subject: subject, linkedID: linkedID,
                                    taskID: taskID, lessonID: lessonID, plannedMinutes: minutes, startedAt: .now,
                                    runningSince: .now))
+            } label: {
+                Image(systemName: "play.fill")
+                    .font(.title.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 76, height: 76)
+                    .background(Theme.accent, in: Circle())
+                    .shadow(color: Theme.purple.opacity(0.7), radius: 18)
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Start")
+            QuoteCard()
         }
     }
 
@@ -122,7 +133,8 @@ struct FocusView: View {
         let left = max(0, Int(focus.remaining(at: now).rounded(.up)))
         let share = focus.elapsed(at: now) / TimeInterval(max(focus.plannedMinutes, 1) * 60)
         return VStack(spacing: 24) {
-            Ring(value: share, label: String(format: "%d:%02d", left / 60, left % 60), size: 220)
+            FocusRing(progress: share, time: String(format: "%d:%02d", left / 60, left % 60),
+                      caption: focus.runningSince == nil ? "Paused" : "Focus time")
             if left == 0 {
                 Text("Time's up. Take a 10 minute break.").font(.headline)
                 PrimaryButton("Save session", icon: "checkmark") { finish(focus, at: now) }
@@ -275,5 +287,76 @@ private struct BreakTimer: View {
                 .buttonStyle(.bordered)
             }
         }
+    }
+}
+
+/// The big glowing timer ring.
+struct FocusRing: View {
+    var progress: Double
+    var time: String
+    var caption: String
+    var size: CGFloat = 250
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [Theme.purple.opacity(0.28), Theme.background.opacity(0.2)], center: .center,
+                                     startRadius: 10, endRadius: size / 2))
+            Circle().stroke(Theme.raised.opacity(0.7), lineWidth: 10)
+            Circle()
+                .trim(from: 0, to: min(1, max(0.001, progress)))
+                .stroke(Theme.accent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: Theme.lilac.opacity(0.8), radius: 12)
+            Circle().stroke(Theme.lilac.opacity(0.25), lineWidth: 1).padding(-14)
+            VStack(spacing: 6) {
+                Text(time)
+                    .font(.system(size: size * 0.24, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Text(caption).font(.headline).foregroundStyle(Theme.secondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .animation(.easeOut(duration: 0.4), value: progress)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(caption), \(time) left")
+    }
+}
+
+struct QuoteCard: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "bolt.fill").font(.title3).foregroundStyle(Theme.amber)
+            Text("Small steps make big changes.").font(.subheadline)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(Theme.card.opacity(0.8), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.stroke))
+    }
+}
+
+/// Night sky with two small planets and a wave, behind the timer.
+struct FocusBackdrop: View {
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                NovaBackground()
+                Circle()
+                    .fill(LinearGradient(colors: [Theme.raised, Theme.card], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 70, height: 70)
+                    .position(x: geo.size.width * 0.08, y: geo.size.height * 0.62)
+                Circle()
+                    .fill(LinearGradient(colors: [Theme.purple.opacity(0.7), Theme.deep.opacity(0.4)], startPoint: .top, endPoint: .bottom))
+                    .frame(width: 22, height: 22)
+                    .position(x: geo.size.width * 0.9, y: geo.size.height * 0.48)
+                WaveShape()
+                    .fill(LinearGradient(colors: [Theme.purple.opacity(0.35), Theme.deep.opacity(0.15)], startPoint: .top, endPoint: .bottom))
+                    .frame(height: geo.size.height * 0.22)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

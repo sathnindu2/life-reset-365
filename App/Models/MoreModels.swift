@@ -50,9 +50,30 @@ enum PaperKind: String, CaseIterable, Identifiable {
 }
 
 enum HabitFrequency: String, CaseIterable, Identifiable {
-    case daily, weekly
+    case daily, weekly, days, fortnightly
     var id: String { rawValue }
-    var label: String { rawValue.capitalized }
+    var label: String {
+        switch self {
+        case .daily: return "Daily"
+        case .weekly: return "Weekly"
+        case .days: return "On set days"
+        case .fortnightly: return "Every 2 weeks"
+        }
+    }
+}
+
+/// One weekly upkeep item done, such as a full past paper after a subject's 30 days.
+@Model
+final class UpkeepLog {
+    var targetID: String = ""
+    var date: Date = Date.now
+    var note: String = ""
+
+    init(targetID: String, date: Date, note: String = "") {
+        self.targetID = targetID
+        self.date = date
+        self.note = note
+    }
 }
 
 enum GoalCategory: String, CaseIterable, Identifiable {

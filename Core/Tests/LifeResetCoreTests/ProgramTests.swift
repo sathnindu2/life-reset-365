@@ -3,24 +3,65 @@ import XCTest
 
 final class ProgramTests: XCTestCase {
 
-    func testBudgetMatchesTheSpec() {
-        XCTAssertEqual(StudyProgram.stages.map { $0.subject },
-                       ["Combined Mathematics", "Physics", "ICT", "Final Revision"])
-        XCTAssertEqual(StudyProgram.stages.map { $0.hours }, [650, 1250, 900, 2200])
-        XCTAssertEqual(StudyProgram.totalHours, 5000)
-        XCTAssertEqual(StudyProgram.stages[0].targetDays, 90)
-        XCTAssertEqual(StudyProgram.stages.map { $0.lessons.count }, [13, 13, 16, 6])
-    }
-
-    func testLessonNamesAreUniqueWithinEachSubject() {
-        for stage in StudyProgram.stages {
-            XCTAssertEqual(Set(stage.lessons.map { $0.name }).count, stage.lessons.count, stage.subject)
+    func testCommercePlanMatchesTheGuides() {
+        XCTAssertEqual(CommercePlan.days.count, 90)
+        for subject in CommercePlan.subjects {
+            XCTAssertEqual(CommercePlan.days(for: subject).map { $0.day }, Array(1...30), subject)
+        }
+        // Day 1 dates in the guides: Fri 1 Jan, Mon 1 Feb and Wed 3 Mar 2027.
+        XCTAssertEqual(CommercePlan.firstOffset(of: "Accounting"), 0)
+        XCTAssertEqual(CommercePlan.firstOffset(of: "Economics"), 31)
+        XCTAssertEqual(CommercePlan.firstOffset(of: "Business Studies"), 61)
+        XCTAssertEqual(CommercePlan.revisionOffset, 91)
+        XCTAssertEqual(CommercePlan.minutes(for: "Accounting"), 6690)
+        XCTAssertEqual(CommercePlan.minutes(for: "Economics"), 8340)
+        XCTAssertEqual(CommercePlan.minutes(for: "Business Studies"), 7350)
+        XCTAssertEqual(CommercePlan.revisionHours, 4627)
+        let second = CommercePlan.day(subject: "Accounting", number: 2)
+        XCTAssertEqual(second?.minutes, 270)
+        XCTAssertEqual(second?.scores, [PlanScore("Paper I", 4, 5), PlanScore("Paper II", 65, 100)])
+        XCTAssertEqual(CommercePlan.day(subject: "Accounting", number: 1)?.scores, [PlanScore("Paper I", 10, 13)])
+        XCTAssertEqual(CommercePlan.day(subject: "Accounting", number: 16)?.scores, [PlanScore("Paper II", 42, 60)])
+        XCTAssertEqual(CommercePlan.day(subject: "Accounting", number: 28)?.scores, [PlanScore("Both papers", 255, 300)])
+        XCTAssertTrue(CommercePlan.day(subject: "Economics", number: 25)?.isMock ?? false)
+        for day in CommercePlan.days {
+            XCTAssertFalse(day.tasks.isEmpty, "\(day.subject) \(day.day)")
+            XCTAssertGreaterThan(day.minutes, 0)
         }
     }
 
-    func testMathsNinetyDayPace() {
-        let budget = HourBudget(allocated: 650, spent: 0)
-        XCTAssertEqual(budget.perDay(days: 90) ?? 0, 7.22, accuracy: 0.01)
+    func testPlanDayStatus() {
+        let scores = [PlanScore("Paper I", 4, 5), PlanScore("Paper II", 65, 100)]
+        XCTAssertNil(PlanProgress.passed(scores, got: [4, nil]))
+        XCTAssertEqual(PlanProgress.passed(scores, got: [4, 65]), true)
+        XCTAssertEqual(PlanProgress.passed(scores, got: [3, 90]), false)
+        XCTAssertEqual(PlanProgress.status(tasksDone: 0, tasksTotal: 5, scores: scores, got: [nil, nil], redone: false, studied: false), .notStarted)
+        XCTAssertEqual(PlanProgress.status(tasksDone: 2, tasksTotal: 5, scores: scores, got: [nil, nil], redone: false, studied: false), .learning)
+        XCTAssertEqual(PlanProgress.status(tasksDone: 5, tasksTotal: 5, scores: scores, got: [3, 70], redone: false, studied: true), .needsRevision)
+        // Redoing the lost questions next morning lets you carry on.
+        XCTAssertEqual(PlanProgress.status(tasksDone: 5, tasksTotal: 5, scores: scores, got: [3, 70], redone: true, studied: true), .completed)
+        XCTAssertEqual(PlanProgress.status(tasksDone: 5, tasksTotal: 5, scores: scores, got: [5, 80], redone: false, studied: true), .completed)
+        XCTAssertEqual(PlanProgress.status(tasksDone: 5, tasksTotal: 5, scores: scores, got: [5, 80], redone: true, studied: true), .mastered)
+        XCTAssertEqual(PlanProgress.status(tasksDone: 3, tasksTotal: 5, scores: scores, got: [5, 80], redone: true, studied: true), .practising)
+        XCTAssertEqual(PlanProgress.status(tasksDone: 4, tasksTotal: 4, scores: [], got: [], redone: false, studied: false), .completed)
+    }
+
+    func testStagesOpenOnTheirDates() {
+        let firsts = [0, 31, 61, 91]
+        XCTAssertEqual(PlanStages.states(complete: [false, false, false, false], firstOffsets: firsts, todayOffset: -3),
+                       [.active, .locked, .locked, .locked])
+        XCTAssertEqual(PlanStages.states(complete: [false, false, false, false], firstOffsets: firsts, todayOffset: 5),
+                       [.active, .locked, .locked, .locked])
+        // Behind on Accounting: Economics still opens on 1 February.
+        XCTAssertEqual(PlanStages.states(complete: [false, false, false, false], firstOffsets: firsts, todayOffset: 31),
+                       [.active, .active, .locked, .locked])
+        // Finished early: the next subject opens.
+        XCTAssertEqual(PlanStages.states(complete: [true, false, false, false], firstOffsets: firsts, todayOffset: 20),
+                       [.completed, .active, .locked, .locked])
+    }
+
+    func testHourBudgetPace() {
+        XCTAssertEqual(HourBudget(allocated: 650, spent: 0).perDay(days: 90) ?? 0, 7.22, accuracy: 0.01)
         XCTAssertNil(HourBudget(allocated: 10, spent: 12).perDay(days: 5))
         XCTAssertEqual(HourBudget(allocated: 10, spent: 12).remaining, -2)
     }

@@ -268,7 +268,7 @@ struct ManualStudyEditor: View {
                 loaded = true
                 if let active = Program.activeSubject(in: context) {
                     selection.subject = active
-                    selection.lesson = Program.currentLesson(active)
+                    selection.lesson = Program.suggestedLesson(active, in: context)
                 }
             }
             .toolbar {
@@ -319,7 +319,7 @@ struct StudyTimerStart: View {
                     loaded = true
                     if let active = Program.activeSubject(in: context) {
                         selection.subject = active
-                        selection.lesson = Program.currentLesson(active)
+                        selection.lesson = Program.suggestedLesson(active, in: context)
                     }
                 }
                 .toolbar {

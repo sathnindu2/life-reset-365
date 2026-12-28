@@ -81,7 +81,13 @@ enum Insights {
         var habitShares: [Double] = []
         for habit in habits {
             let recent = Set(habit.completions.map { $0.day }.filter { $0 >= weekAgo }).count
-            let expected = habit.frequency == .daily ? daysActive : min(habit.weeklyTarget, daysActive)
+            let expected: Int
+            switch habit.frequency {
+            case .daily: expected = daysActive
+            case .weekly: expected = min(habit.weeklyTarget, daysActive)
+            case .days, .fortnightly:
+                expected = (0..<daysActive).filter { habit.isDue(on: Date.now.startOfDay.adding(days: -$0)) }.count
+            }
             if expected > 0 { habitShares.append(min(1, Double(recent) / Double(expected))) }
         }
         let personal = habitShares.isEmpty ? nil : habitShares.reduce(0, +) / Double(habitShares.count)

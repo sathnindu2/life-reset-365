@@ -5,8 +5,10 @@ import SwiftData
 /// Brings stored data up to date with the current version. Safe to run on every launch.
 @MainActor
 enum Migration {
-    static let configVersion = 3
-    static let subjects = ["Combined Mathematics", "Physics", "ICT"]
+    static let configVersion = 4
+    static let subjects = CommercePlan.subjects
+    /// The Maths stream set up by version 0.3, replaced by the Commerce stream in 0.4.
+    static let mathsStream = ["Combined Mathematics", "Physics", "ICT", "Final Revision"]
 
     static var examDate: Date {
         Calendar.current.date(from: DateComponents(year: 2028, month: 7, day: 23)) ?? Date.now.adding(days: 365)
@@ -21,15 +23,77 @@ enum Migration {
         if profile.configVersion < 3 {
             // The 5,000-hour programme: strict order, lesson budgets and official syllabus topics.
             if profile.studyStartDate == nil { profile.studyStartDate = Program.defaultStart }
-            profile.studyHourGoal = Int(StudyProgram.totalHours)
-            if profile.studyMinutesTarget == 180 { profile.studyMinutesTarget = 480 }
-            Program.install(in: context)
+            profile.studyHourGoal = Int(CommercePlan.totalHourGoal)
             profile.configVersion = 3
+        }
+        if profile.configVersion < 4 {
+            switchToCommerce(profile, in: context)
+            profile.configVersion = 4
         }
         for habit in Records.all(Habit.self, in: context) where habit.uid == nil {
             habit.uid = UUID()
         }
         try? context.save()
+    }
+
+    /// Commerce stream: Accounting, Economics and Business Studies from your three guides,
+    /// strength training on Monday, Tuesday, Thursday and Friday, and your care reminders.
+    private static func switchToCommerce(_ profile: UserProfile, in context: ModelContext) {
+        // Maths-stream subjects go only if nothing was ever recorded for them. Otherwise they stay, outside the plan.
+        let sessions = Records.all(FocusSession.self, in: context)
+        let lectures = Records.all(LectureRecord.self, in: context)
+        for subject in Records.all(Subject.self, in: context) where mathsStream.contains(subject.name) {
+            let used = !subject.papers.isEmpty
+                || sessions.contains { $0.subjectName == subject.name }
+                || lectures.contains { $0.subjectName == subject.name }
+                || subject.units.contains { !$0.assessments.isEmpty || $0.lessonStatus != .notStarted }
+                || subject.topics.contains { $0.isCompleted && !$0.isImported }
+            if used {
+                subject.stageIndex = -1
+                subject.isFinalRevision = false
+                subject.targetDays = 0
+                subject.order = 50 + subject.order
+            } else {
+                context.delete(subject)
+            }
+        }
+        try? context.save()
+        if profile.studyStartDate == nil { profile.studyStartDate = Program.defaultStart }
+        profile.studyHourGoal = Int(CommercePlan.totalHourGoal)
+        // 480 was set automatically by version 0.3. The guides ask for 3 to 5 hours on plan days,
+        // and the plan sets each day's own target, so 4 hours is used on days outside it.
+        if profile.studyMinutesTarget == 480 { profile.studyMinutesTarget = 240 }
+        profile.gymWeeklyTarget = 4
+        profile.gymWeekdays = [2, 3, 5, 6].reduce(0) { $0 | (1 << $1) }
+        Program.install(in: context)
+
+        for goal in Records.all(LongTermGoal.self, in: context) where goal.details.hasPrefix("Combined Mathematics, Physics and ICT") {
+            goal.details = goal.details.replacingOccurrences(of: "Combined Mathematics, Physics and ICT",
+                                                             with: "Accounting, Economics and Business Studies")
+        }
+        addCareHabits(in: context)
+    }
+
+    /// Fin & Min at 5 AM and 7 PM every day, and the derma stamp every 2 weeks. Added once; edit or delete them freely.
+    static func addCareHabits(in context: ModelContext) {
+        let habits = Records.all(Habit.self, in: context)
+        var order = (habits.map { $0.order }.max() ?? 0) + 1
+        func add(_ title: String, _ icon: String, setup: (Habit) -> Void) {
+            guard !habits.contains(where: { $0.title == title }) else { return }
+            let habit = Habit(title: title, icon: icon, order: order)
+            habit.uid = UUID()
+            setup(habit)
+            context.insert(habit)
+            order += 1
+        }
+        add("Fin & Min (morning)", "drop.fill") { $0.reminder = 5 * 60 }
+        add("Fin & Min (evening)", "drop.fill") { $0.reminder = 19 * 60 }
+        add("Derma stamp", "circle.grid.cross.fill") { habit in
+            habit.frequencyRaw = HabitFrequency.fortnightly.rawValue
+            // First one on Sunday 3 January 2027, then every 14 days. Change the day in Lifestyle.
+            habit.anchorDate = Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 3))
+            habit.reminder = 21 * 60
+        }
     }
 
     /// Your settings from the spec. Anything you already entered is kept.
@@ -87,7 +151,7 @@ enum Migration {
 
         if let exam = profile.examDate, exam > today.adding(days: 60), let deadline = profile.syllabusDeadline {
             let goal = LongTermGoal(title: "A/L: work towards a \(profile.ambition)", category: .academic, targetDate: exam)
-            goal.details = "Combined Mathematics, Physics and ICT. Built backwards from the exam: finish the syllabus, then past papers, then timed mocks and final revision."
+            goal.details = "Accounting, Economics and Business Studies. Your three 30-day guides from January to March 2027, then weekly past papers and weak topics until the exam."
             goal.priorityRaw = PriorityLevel.critical.rawValue
             goal.startDate = today
             context.insert(goal)

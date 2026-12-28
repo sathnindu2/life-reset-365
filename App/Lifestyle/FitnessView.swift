@@ -114,6 +114,11 @@ private struct TargetStepper: View {
 
     var body: some View {
         Stepper("Weekly target: \(profile.gymWeeklyTarget) sessions", value: $profile.gymWeeklyTarget, in: 1...6)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Strength training days").font(.subheadline)
+            WeekdayPicker(mask: $profile.gymWeekdays)
+        }
+        .padding(.vertical, 4)
     }
 }
 

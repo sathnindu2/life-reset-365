@@ -1,6 +1,7 @@
 import LifeResetCore
 import SwiftData
 import SwiftUI
+import UIKit
 
 @main
 struct LifeResetApp: App {
@@ -9,6 +10,34 @@ struct LifeResetApp: App {
 
     init() {
         container = Result { try ModelContainer(for: Schema(AppSchema.models)) }
+        Self.styleBars()
+    }
+
+    /// Night-purple tab and navigation bars, to match the rest of the design.
+    private static func styleBars() {
+        let night = UIColor(red: 0.055, green: 0.043, blue: 0.140, alpha: 0.92)
+        let lilac = UIColor(red: 0.725, green: 0.635, blue: 1.0, alpha: 1)
+        let tab = UITabBarAppearance()
+        tab.configureWithDefaultBackground()
+        tab.backgroundColor = night
+        for layout in [tab.stackedLayoutAppearance, tab.inlineLayoutAppearance, tab.compactInlineLayoutAppearance] {
+            layout.selected.iconColor = lilac
+            layout.selected.titleTextAttributes = [.foregroundColor: lilac]
+        }
+        UITabBar.appearance().standardAppearance = tab
+        UITabBar.appearance().scrollEdgeAppearance = tab
+
+        let bold = UIFont.systemFont(ofSize: 32, weight: .heavy)
+        let scrolled = UINavigationBarAppearance()
+        scrolled.configureWithDefaultBackground()
+        scrolled.backgroundColor = night
+        scrolled.largeTitleTextAttributes = [.foregroundColor: UIColor.white, .font: bold]
+        let top = UINavigationBarAppearance()
+        top.configureWithTransparentBackground()
+        top.largeTitleTextAttributes = [.foregroundColor: UIColor.white, .font: bold]
+        UINavigationBar.appearance().standardAppearance = scrolled
+        UINavigationBar.appearance().compactAppearance = scrolled
+        UINavigationBar.appearance().scrollEdgeAppearance = top
     }
 
     var body: some Scene {
@@ -43,7 +72,21 @@ struct RootView: View {
                     OnboardingView(profile: profile)
                 }
             } else {
-                Theme.background.ignoresSafeArea()
+                NovaBackground().ignoresSafeArea()
+            }
+        }
+        .task(id: profiles.first?.onboardingDone) {
+            // You asked for the Fin & Min and derma stamp reminders, so permission is asked for once.
+            // Skipped in the automated build check, where nobody can answer it.
+            let key = "reminders.careAsked"
+            guard !ProcessInfo.processInfo.arguments.contains("-skipOnboarding"),
+                  !UserDefaults.standard.bool(forKey: key),
+                  profiles.first?.onboardingDone == true else { return }
+            UserDefaults.standard.set(true, forKey: key)
+            if await Reminders.requestPermission() {
+                Records.profile(in: context).remindersOn = true
+                try? context.save()
+                Reminders.rebuild(in: context)
             }
         }
         .onAppear {
@@ -96,8 +139,21 @@ struct MainTabs: View {
     @Query(filter: #Predicate<Achievement> { !$0.seen }) private var newAchievements: [Achievement]
     @AppStorage("celebration.level") private var shownLevel = -1
     @State private var levelUp: String?
+    @State private var checkScreen: CheckScreen? = MainTabs.launchScreen
 
     private var xp: Int { XP.total(transactions) }
+
+    /// Extra screens for the automated screenshots only: `-screen planday`, `-screen focus` or `-screen plan`.
+    enum CheckScreen: String, Identifiable {
+        case planday, focus, plan
+        var id: String { rawValue }
+    }
+
+    static var launchScreen: CheckScreen? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-screen"), index + 1 < arguments.count else { return nil }
+        return CheckScreen(rawValue: arguments[index + 1])
+    }
 
     /// `-tab academics` opens that section, for the automated screenshots.
     static var launchTab: AppTab {
@@ -124,7 +180,22 @@ struct MainTabs: View {
             Tab("Business", systemImage: "briefcase.fill", value: AppTab.business) { BusinessView() }
             Tab("Profile", systemImage: "person.fill", value: AppTab.profile) { ProfileView() }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .overlay { celebration }
+        .fullScreenCover(item: $checkScreen) { screen in
+            switch screen {
+            case .planday:
+                NavigationStack {
+                    if let lesson = Program.subjects(in: context).first?.lessons.dropFirst().first {
+                        LessonView(lesson: lesson)
+                    }
+                }
+            case .focus:
+                FocusView(title: "Accounting: Day 2", category: .study, subject: "Accounting", suggestedMinutes: 25)
+            case .plan:
+                NavigationStack { ProgramDashboardView() }
+            }
+        }
         .onAppear {
             Insights.evaluateAchievements(in: context)
             WeeklyChallenges.award(in: context)

@@ -82,7 +82,7 @@ private struct WelcomeStep: View {
                     .secondaryText()
             }
             Section {
-                Label("Your setup is filled in: Combined Maths, Physics and ICT, the exam on 23 July 2028, a \(profile.ambition), a \(profile.studyHourGoal.formatted())-hour study budget from 1 January 2027, gym \(profile.gymWeeklyTarget)× a week and \(profile.entertainmentMinutes) minutes of free time a day. Change anything here or later in Profile.",
+                Label("Your setup is filled in: Commerce stream (Accounting, Economics, Business Studies) with your 30-day guides from 1 January 2027, the exam on 23 July 2028, a \(profile.ambition), a \(profile.studyHourGoal.formatted())-hour study countdown, strength training on \(Weekdays.text(profile.gymWeekdays)), Fin & Min reminders at 5 AM and 7 PM, and the derma stamp every 2 weeks. Change anything here or later in Profile.",
                       systemImage: "checkmark.seal")
                     .font(.footnote)
             }
@@ -231,7 +231,7 @@ private struct SubjectsStep: View {
     var body: some View {
         Form {
             Section {
-                Text("Combined Mathematics and Physics already have their lessons and the topics from the official NIE syllabus. ICT has its lessons; paste its syllabus topics if you have them. You study the subjects in order: Combined Mathematics, then Physics, then ICT, then final revision.")
+                Text("Each subject has the 30 days from its guide: Accounting from 1 January, Economics from 1 February and Business Studies from 3 March 2027. Then weekly past papers until the exam.")
                     .secondaryText()
             }
             ForEach(subjects.filter { !$0.isFinalRevision }) { subject in

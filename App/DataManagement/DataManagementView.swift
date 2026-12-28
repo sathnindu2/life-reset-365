@@ -114,7 +114,7 @@ enum ResetCategory: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .challenge: return "Day 1 starts today. Life Score history and the streak start again."
-        case .academic: return "Lesson and topic statuses, mastery checks, assessments, revision dates, papers and mocks. Lessons, budgets and syllabus topics stay."
+        case .academic: return "Plan day ticks, scores and statuses, moved dates, weekly upkeep, mastery checks, assessments, papers and mocks. The 90 days, budgets and topics stay."
         case .studyHours: return "All study sessions and lectures, so the 5,000-hour countdown starts again."
         case .habits: return "Completions and streaks. The habits themselves stay."
         case .dailyPlans: return "Timetables, planned tasks and evening reviews."
@@ -170,7 +170,10 @@ enum ResetService {
                 lesson.lessonStatusRaw = LessonStatus.notStarted.rawValue
                 lesson.theoryDone = false; lesson.exercisesDone = false; lesson.mistakesReviewed = false
                 lesson.questionsDone = 0; lesson.masteredAt = nil
+                lesson.planTicksRaw = ""; lesson.planScoresRaw = ""; lesson.usedShortDay = false
             }
+            BackupService.wipe(UpkeepLog.self, context)
+            profile.planShiftDays = 0
             BackupService.wipe(LessonAssessment.self, context)
             BackupService.wipe(PastPaper.self, context)
             BackupService.wipe(ReadinessSnapshot.self, context)

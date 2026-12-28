@@ -17,9 +17,10 @@ struct HabitsManager: View {
                     HStack {
                         Label(habit.title, systemImage: habit.icon).foregroundStyle(.primary)
                         Spacer()
-                        Text(habit.frequency == .daily ? "Daily, \(habit.streak)-day streak"
-                             : "\(habit.weeklyTarget)× a week, \(habit.weeklyStreak)-week streak")
+                        Text(habit.frequency == .weekly ? "\(habit.weeklyTarget)× a week, \(habit.weeklyStreak)-week streak"
+                             : "\(habit.scheduleText)\(habit.secondReminder >= 0 || habit.reminder >= 0 ? " · " + [habit.reminder, habit.secondReminder].filter { $0 >= 0 }.map(DayTime.text).joined(separator: ", ") : "")")
                             .secondaryText()
+                            .multilineTextAlignment(.trailing)
                     }
                 }
             }
@@ -50,6 +51,10 @@ private struct HabitEditor: View {
     @State private var xp = 30
     @State private var hasReminder = false
     @State private var reminder = 1260
+    @State private var hasSecond = false
+    @State private var second = 1140
+    @State private var daysMask = 0
+    @State private var anchor = Date.now.startOfDay
 
     private let icons = ["checkmark", "sparkles", "mouth", "book", "drop.fill", "bed.double", "pencil", "brain.head.profile",
                          "figure.walk", "sun.max.fill", "leaf.fill", "scissors", "iphone.slash", "hammer.fill"]
@@ -65,14 +70,23 @@ private struct HabitEditor: View {
                     Picker("How often", selection: $frequency) {
                         ForEach(HabitFrequency.allCases) { Text($0.label).tag($0) }
                     }
-                    .pickerStyle(.segmented)
                     if frequency == .weekly {
                         Stepper("\(weeklyTarget) days a week", value: $weeklyTarget, in: 1...7)
+                    }
+                    if frequency == .days {
+                        WeekdayPicker(mask: $daysMask)
+                    }
+                    if frequency == .fortnightly {
+                        DatePicker("A day it's due", selection: $anchor, displayedComponents: .date)
                     }
                 }
                 Section {
                     Toggle("Reminder", isOn: $hasReminder)
-                    if hasReminder { TimeField(title: "At", minutes: $reminder) }
+                    if hasReminder {
+                        TimeField(title: "At", minutes: $reminder)
+                        Toggle("Second reminder", isOn: $hasSecond)
+                        if hasSecond { TimeField(title: "Also at", minutes: $second) }
+                    }
                     Toggle("Custom XP", isOn: $customXP)
                     if customXP { Stepper("\(xp) XP each time", value: $xp, in: 0...200, step: 5) }
                 } footer: {
@@ -86,7 +100,8 @@ private struct HabitEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Save", action: save).disabled(title.trimmingCharacters(in: .whitespaces).isEmpty
+                                                          || (frequency == .days && daysMask == 0))
                 }
             }
         }
@@ -102,6 +117,10 @@ private struct HabitEditor: View {
         xp = habit.xp >= 0 ? habit.xp : XP.amount(for: .habitDone)
         hasReminder = habit.reminder >= 0
         if habit.reminder >= 0 { reminder = habit.reminder }
+        hasSecond = habit.secondReminder >= 0
+        if habit.secondReminder >= 0 { second = habit.secondReminder }
+        daysMask = habit.daysMask
+        anchor = habit.anchorDate ?? Date.now.startOfDay
     }
 
     private func save() {
@@ -120,6 +139,9 @@ private struct HabitEditor: View {
         item.weeklyTarget = weeklyTarget
         item.xp = customXP ? xp : -1
         item.reminder = hasReminder ? reminder : -1
+        item.secondReminder = hasReminder && hasSecond ? second : -1
+        item.daysMask = daysMask
+        item.anchorDate = frequency == .fortnightly ? anchor.startOfDay : item.anchorDate
         try? context.save()
         Reminders.rebuild(in: context)
         dismiss()

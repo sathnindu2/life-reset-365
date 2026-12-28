@@ -33,10 +33,35 @@ enum Reminders {
             }
         }
 
-        for habit in Records.all(Habit.self, in: context) where habit.reminder >= 0 {
-            requests.append(daily("habit-\(habit.uid?.uuidString ?? habit.title)", at: habit.reminder, title: habit.title,
-                                  body: "Tick it off in Lifestyle when it's done."))
+        // Habits come first: the Fin & Min and derma stamp reminders must never be crowded out.
+        var habitRequests: [UNNotificationRequest] = []
+        for habit in Records.all(Habit.self, in: context) {
+            let id = "habit-\(habit.uid?.uuidString ?? habit.title)"
+            let times = [habit.reminder, habit.secondReminder].filter { $0 >= 0 }
+            for (index, time) in times.enumerated() {
+                let key = "\(id)-\(index)"
+                let body = "Tick it off in Lifestyle when it's done."
+                switch habit.frequency {
+                case .daily, .weekly:
+                    habitRequests.append(daily(key, at: time, title: habit.title, body: body))
+                case .days:
+                    for weekday in Weekdays.all where Weekdays.contains(habit.daysMask, weekday: weekday) {
+                        habitRequests.append(weekly("\(key)-\(weekday)", weekday: weekday, at: time, title: habit.title, body: body))
+                    }
+                case .fortnightly:
+                    // iOS can't repeat every 14 days, so the next few are added one by one and topped up on each launch.
+                    var day = habit.nextDue() ?? Date.now.startOfDay
+                    for number in 0..<4 {
+                        if let request = once("\(key)-\(number)", at: day.addingTimeInterval(TimeInterval(time * 60)),
+                                              title: habit.title, body: "Due today. " + body) {
+                            habitRequests.append(request)
+                        }
+                        day = day.adding(days: 14)
+                    }
+                }
+            }
         }
+        requests.insert(contentsOf: habitRequests, at: 0)
         if profile.reviewReminders {
             requests.append(UNNotificationRequest(
                 identifier: "weekly-review", content: content("Weekly review", "See how the week went and what to focus on next."),
@@ -96,6 +121,13 @@ enum Reminders {
     private static func daily(_ id: String, at minutes: Int, title: String, body: String) -> UNNotificationRequest {
         let time = ((minutes % DayTime.day) + DayTime.day) % DayTime.day
         let parts = DateComponents(hour: time / 60, minute: time % 60)
+        return UNNotificationRequest(identifier: id, content: content(title, body),
+                                     trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: true))
+    }
+
+    private static func weekly(_ id: String, weekday: Int, at minutes: Int, title: String, body: String) -> UNNotificationRequest {
+        let time = ((minutes % DayTime.day) + DayTime.day) % DayTime.day
+        let parts = DateComponents(hour: time / 60, minute: time % 60, weekday: weekday)
         return UNNotificationRequest(identifier: id, content: content(title, body),
                                      trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: true))
     }

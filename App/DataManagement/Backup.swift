@@ -37,7 +37,11 @@ struct BackupFile: Codable {
     // Added in version 0.3. Optional so older backups still restore.
     var lectures: [LectureDTO]?
     var audit: [AuditDTO]?
+    // Added in version 0.4.
+    var upkeep: [UpkeepDTO]?
 }
+
+struct UpkeepDTO: Codable { var targetID: String, date: Date, note: String }
 
 // MARK: - Records
 
@@ -53,6 +57,7 @@ struct ProfileDTO: Codable {
     var skillsWanted: String, habitsWanted: String, entertainmentPreferences: String, selfCareRoutine: String
     var personalGoals: String, improveAreas: String
     var studyStartDate: Date?
+    var planShiftDays: Int?
 
     init(_ p: UserProfile) {
         name = p.name; age = p.age; startDate = p.startDate; challengeDays = p.challengeDays; examDate = p.examDate
@@ -71,7 +76,7 @@ struct ProfileDTO: Codable {
         exercisePreferences = p.exercisePreferences; recoveryNeeds = p.recoveryNeeds
         skillsWanted = p.skillsWanted; habitsWanted = p.habitsWanted; entertainmentPreferences = p.entertainmentPreferences
         selfCareRoutine = p.selfCareRoutine; personalGoals = p.personalGoals; improveAreas = p.improveAreas
-        studyStartDate = p.studyStartDate
+        studyStartDate = p.studyStartDate; planShiftDays = p.planShiftDays
     }
 
     func apply(to p: UserProfile) {
@@ -91,7 +96,7 @@ struct ProfileDTO: Codable {
         p.exercisePreferences = exercisePreferences; p.recoveryNeeds = recoveryNeeds
         p.skillsWanted = skillsWanted; p.habitsWanted = habitsWanted; p.entertainmentPreferences = entertainmentPreferences
         p.selfCareRoutine = selfCareRoutine; p.personalGoals = personalGoals; p.improveAreas = improveAreas
-        p.studyStartDate = studyStartDate
+        p.studyStartDate = studyStartDate; p.planShiftDays = planShiftDays ?? 0
     }
 }
 
@@ -116,6 +121,7 @@ struct LessonDTO: Codable {
     var uid: UUID?, isProgramLesson: Bool, allocatedHours: Double, isPractice: Bool, lessonStatusRaw: String
     var theoryDone: Bool, exercisesDone: Bool, mistakesReviewed: Bool, questionsDone: Int, questionsTarget: Int
     var lessonNotes: String, masteredAt: Date?, assessments: [AssessmentDTO]
+    var planDay: Int? = nil, planTicksRaw: String? = nil, planScoresRaw: String? = nil, usedShortDay: Bool? = nil
 }
 
 struct SubjectProgramDTO: Codable { var stageIndex: Int, isFinalRevision: Bool, targetDays: Int, completedAt: Date? }
@@ -161,6 +167,7 @@ struct SessionDTO: Codable {
 struct HabitDTO: Codable {
     var title: String, icon: String, order: Int, uid: UUID?, frequencyRaw: String, weeklyTarget: Int, xp: Int
     var reminder: Int, createdAt: Date, days: [Date]
+    var daysMask: Int? = nil, anchorDate: Date? = nil, secondReminder: Int? = nil, notes: String? = nil
 }
 
 struct WaterDTO: Codable { var date: Date, ml: Int }
@@ -232,7 +239,9 @@ enum BackupService {
                          isPractice: u.isPractice, lessonStatusRaw: u.lessonStatusRaw, theoryDone: u.theoryDone,
                          exercisesDone: u.exercisesDone, mistakesReviewed: u.mistakesReviewed,
                          questionsDone: u.questionsDone, questionsTarget: u.questionsTarget,
-                         lessonNotes: u.lessonNotes, masteredAt: u.masteredAt, assessments: assessments)
+                         lessonNotes: u.lessonNotes, masteredAt: u.masteredAt, assessments: assessments,
+                         planDay: u.planDay, planTicksRaw: u.planTicksRaw, planScoresRaw: u.planScoresRaw,
+                         usedShortDay: u.usedShortDay)
     }
 
     static func makeBackup(in context: ModelContext) -> BackupFile {
@@ -296,7 +305,8 @@ enum BackupService {
         file.habits = all(Habit.self, context).map {
             HabitDTO(title: $0.title, icon: $0.icon, order: $0.order, uid: $0.uid, frequencyRaw: $0.frequencyRaw,
                      weeklyTarget: $0.weeklyTarget, xp: $0.xp, reminder: $0.reminder, createdAt: $0.createdAt,
-                     days: $0.completions.map { $0.day })
+                     days: $0.completions.map { $0.day }, daysMask: $0.daysMask, anchorDate: $0.anchorDate,
+                     secondReminder: $0.secondReminder, notes: $0.notes)
         }
         file.water = all(HydrationEntry.self, context).map { WaterDTO(date: $0.date, ml: $0.ml) }
         file.sleep = all(SleepRecord.self, context).map { SleepDTO(day: $0.day, bedtime: $0.bedtime, wake: $0.wake) }
@@ -359,6 +369,7 @@ enum BackupService {
             LectureDTO(date: $0.date, subjectName: $0.subjectName, minutes: $0.minutes, topic: $0.topic, notes: $0.notes)
         }
         file.audit = all(AuditEntry.self, context).map { AuditDTO(date: $0.date, kind: $0.kind, detail: $0.detail, reason: $0.reason) }
+        file.upkeep = all(UpkeepLog.self, context).map { UpkeepDTO(targetID: $0.targetID, date: $0.date, note: $0.note) }
         return file
     }
 
@@ -415,6 +426,7 @@ enum BackupService {
         wipe(Achievement.self, context); wipe(Reward.self, context); wipe(RewardRedemption.self, context)
         wipe(JournalEntry.self, context); wipe(PeriodReview.self, context)
         wipe(LessonAssessment.self, context); wipe(LectureRecord.self, context); wipe(AuditEntry.self, context)
+        wipe(UpkeepLog.self, context)
     }
 
     static func restore(_ file: BackupFile, in context: ModelContext) {
@@ -446,6 +458,8 @@ enum BackupService {
                     unit.exercisesDone = l.exercisesDone; unit.mistakesReviewed = l.mistakesReviewed
                     unit.questionsDone = l.questionsDone; unit.questionsTarget = l.questionsTarget
                     unit.lessonNotes = l.lessonNotes; unit.masteredAt = l.masteredAt
+                    unit.planDay = l.planDay ?? 0; unit.planTicksRaw = l.planTicksRaw ?? ""
+                    unit.planScoresRaw = l.planScoresRaw ?? ""; unit.usedShortDay = l.usedShortDay ?? false
                 }
                 context.insert(unit)
                 unit.subject = subject
@@ -520,6 +534,8 @@ enum BackupService {
             let habit = Habit(title: h.title, icon: h.icon, order: h.order)
             habit.uid = h.uid ?? UUID(); habit.frequencyRaw = h.frequencyRaw; habit.weeklyTarget = h.weeklyTarget
             habit.xp = h.xp; habit.reminder = h.reminder; habit.createdAt = h.createdAt
+            habit.daysMask = h.daysMask ?? 0; habit.anchorDate = h.anchorDate
+            habit.secondReminder = h.secondReminder ?? -1; habit.notes = h.notes ?? ""
             context.insert(habit)
             for day in Set(h.days) {
                 let completion = HabitCompletion(day: day)
@@ -642,6 +658,9 @@ enum BackupService {
         }
         for l in file.lectures ?? [] {
             context.insert(LectureRecord(date: l.date, subjectName: l.subjectName, minutes: l.minutes, topic: l.topic, notes: l.notes))
+        }
+        for u in file.upkeep ?? [] {
+            context.insert(UpkeepLog(targetID: u.targetID, date: u.date, note: u.note))
         }
         for a in file.audit ?? [] {
             let entry = AuditEntry(kind: a.kind, detail: a.detail, reason: a.reason)

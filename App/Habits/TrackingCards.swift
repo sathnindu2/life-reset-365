@@ -88,7 +88,7 @@ struct TrackingCards: View {
     @ViewBuilder private var habitsCard: some View {
         if !habits.isEmpty {
             Card("Habits") {
-                ForEach(habits) { habit in
+                ForEach(habits.filter { $0.isDue(on: today) || $0.isDone(on: today) }) { habit in
                     let isDone = habit.isDone(on: today)
                     Button {
                         TaskActions.toggle(habit, on: today, in: context)
@@ -98,6 +98,8 @@ struct TrackingCards: View {
                             Spacer()
                             if habit.frequency == .weekly {
                                 Text("\(habit.count(inWeekOf: today))/\(habit.weeklyTarget) this week").secondaryText()
+                            } else if habit.reminder >= 0 && habit.frequency == .daily && !isDone {
+                                Text(DayTime.text(habit.reminder)).secondaryText()
                             } else if habit.streak > 1 {
                                 Text("\(habit.streak) days").secondaryText()
                             }
@@ -110,6 +112,11 @@ struct TrackingCards: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isDone ? .isSelected : [])
+                }
+                ForEach(habits.filter { !$0.isDue(on: today) && !$0.isDone(on: today) }) { habit in
+                    Label("\(habit.title) · \(habit.scheduleText)", systemImage: habit.icon)
+                        .font(.footnote)
+                        .foregroundStyle(Theme.secondary)
                 }
             }
         }

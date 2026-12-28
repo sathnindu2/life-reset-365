@@ -12,6 +12,8 @@ struct StudyView: View {
         NavigationStack {
             Page {
                 ProgramSummaryCard()
+                PlanTodayCard()
+                UpkeepCard()
                 AcademicTools()
                 revisions
                 ForEach(subjects) { subject in
@@ -27,7 +29,28 @@ struct StudyView: View {
         }
     }
 
-    private var summary: some View {
+    @ViewBuilder private var summary: some View {
+        let days = subjects.flatMap { $0.lessons }.filter { $0.planDay > 0 }
+        if !days.isEmpty {
+            let done = days.filter { $0.isSatisfied }.count
+            let share = Double(done) / Double(days.count)
+            Card {
+                HStack(spacing: 16) {
+                    Ring(value: share, label: Insights.percent(share))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("The three guides").font(.headline)
+                        Text("\(done) of \(days.count) days done, \(days.filter { $0.lessonStatus == .mastered }.count) mastered").secondaryText()
+                        Text("\(DayTime.duration(minutes(days: 7))) this week, \(DayTime.duration(minutes(days: 30))) in 30 days")
+                            .secondaryText()
+                    }
+                }
+            }
+        } else {
+            topicSummary
+        }
+    }
+
+    private var topicSummary: some View {
         let completion = Insights.syllabusCompletion(subjects)
         let remaining = subjects.reduce(0) { $0 + $1.remainingTopics.count }
         return Card {
@@ -117,13 +140,14 @@ private struct SubjectCard: View {
             }
             if state != nil {
                 let lessons = subject.lessons
-                Text("\(lessons.filter { $0.isSatisfied }.count) of \(lessons.count) lessons finished · \(String(format: "%.0f", subject.budgetHours)) h budget")
+                Text("\(lessons.filter { $0.isSatisfied }.count) of \(lessons.count) \(subject.isFinalRevision ? "parts" : "days") done · \(String(format: "%.0f", subject.budgetHours)) h budget")
                     .secondaryText()
                 if state == .locked {
-                    Text("Locked until \(Program.blocker(of: subject, in: context) ?? "the previous subject") is finished")
+                    Text(Program.opensText(subject, in: context))
                         .font(.caption).foregroundStyle(Theme.amber)
-                } else if state == .active, let lesson = Program.currentLesson(subject) {
-                    Label("Current lesson: \(lesson.title)", systemImage: "arrow.right.circle").font(.subheadline)
+                } else if state == .active, let lesson = Program.suggestedLesson(subject, in: context) {
+                    Label(lesson.plan != nil && Program.planLesson(on: .now, in: context) == lesson ? "Today: \(lesson.title)" : "Next: \(lesson.title)",
+                          systemImage: "arrow.right.circle").font(.subheadline)
                 }
             } else if pace == nil {
                 Text(subject.topics.isEmpty ? "No topics yet" : "\(subject.remainingTopics.count) topics left").secondaryText()
@@ -267,24 +291,24 @@ struct SubjectView: View {
         let budget = Program.budget(subject: subject, counted)
         Section {
             if state == .locked {
-                Label("Locked until \(Program.blocker(of: subject, in: context) ?? "the previous subject") is finished. Hours alone never unlock it.",
+                Label("\(Program.opensText(subject, in: context)). Hours alone never open it.",
                       systemImage: "lock.fill")
                     .foregroundStyle(Theme.amber)
             }
             LabeledContent("Hours", value: "\(String(format: "%.1f", budget.spent)) of \(String(format: "%.0f", budget.allocated)) · \(String(format: "%.0f", budget.remaining)) left")
             if let target = Program.targetDate(subject, in: context), state != .completed {
-                LabeledContent("\(subject.targetDays)-day target", value: target.formatted(date: .abbreviated, time: .omitted))
+                LabeledContent("Day 30", value: target.formatted(date: .abbreviated, time: .omitted))
             }
             ForEach(subject.lessons) { lesson in
                 NavigationLink { LessonView(lesson: lesson) } label: {
-                    LessonRow(lesson: lesson, spentHours: Program.budget(lesson: lesson, counted).spent)
+                    LessonRow(lesson: lesson, spentHours: Program.budget(lesson: lesson, counted).spent, date: Program.date(of: lesson, in: context))
                 }
             }
         } header: {
-            Text("Lessons, in order")
+            Text(subject.isFinalRevision ? "Until the exam" : "30 days from your guide")
         } footer: {
-            Text(subject.isFinalRevision ? "Final revision is finished when every activity is completed."
-                 : "Content lessons must be mastered, and practice lessons completed, before the next subject unlocks.")
+            Text(subject.isFinalRevision ? "Weekly past papers from the guides' after-Day-30 advice, until the exam."
+                 : "A day is done when its tasks are ticked and its pass mark is met, or the lost questions were redone next morning.")
         }
         .listRowBackground(Theme.card)
     }

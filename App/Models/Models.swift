@@ -20,7 +20,7 @@ enum AppSchema {
         ExerciseSet.self, Exercise.self, EntertainmentSession.self, Skill.self,
         Achievement.self, Reward.self, RewardRedemption.self,
         JournalEntry.self, PeriodReview.self, ReadinessSnapshot.self,
-        LessonAssessment.self, LectureRecord.self, AuditEntry.self
+        LessonAssessment.self, LectureRecord.self, AuditEntry.self, UpkeepLog.self
     ]
 }
 
@@ -80,6 +80,8 @@ final class UserProfile {
 
     // Added in version 0.3: only independent study from this date counts towards the hour budget.
     var studyStartDate: Date?
+    // Added in version 0.4: days every plan date has been moved forward, as the guides say when days are missed.
+    var planShiftDays: Int = 0
 
     init() {}
 
@@ -171,7 +173,7 @@ final class Subject {
     var weakAreas: String = ""
     var resources: String = ""
     var pastPaperExperience: String = ""
-    /// Position in the study programme: 0 Combined Mathematics, 1 Physics, 2 ICT, 3 Final Revision. -1 means not in it.
+    /// Position in the study plan: 0 Accounting, 1 Economics, 2 Business Studies, 3 Revision and past papers. -1 means not in it.
     var stageIndex: Int = -1
     var isFinalRevision: Bool = false
     /// Target length in days from the study start, 0 for none.
@@ -234,6 +236,35 @@ final class SyllabusUnit {
     var lessonNotes: String = ""
     var masteredAt: Date?
     @Relationship(deleteRule: .cascade, inverse: \LessonAssessment.unit) var assessments: [LessonAssessment] = []
+
+    // Plan day fields, added in version 0.4. The wording comes from `CommercePlan`; only your progress is stored.
+    /// Day 1 to 30 of the subject's guide, or 0 when this lesson isn't a plan day.
+    var planDay: Int = 0
+    /// Indices of ticked tasks, comma separated.
+    var planTicksRaw: String = ""
+    /// Your scores in the order of the day's pass marks, semicolon separated, empty when not entered.
+    var planScoresRaw: String = ""
+    var usedShortDay: Bool = false
+
+    var plan: PlanDay? {
+        guard planDay > 0, let name = subject?.name else { return nil }
+        return CommercePlan.day(subject: name, number: planDay)
+    }
+
+    var planTicks: Set<Int> {
+        get { Set(planTicksRaw.split(separator: ",").compactMap { Int($0) }) }
+        set { planTicksRaw = newValue.sorted().map(String.init).joined(separator: ",") }
+    }
+
+    var planScores: [Int?] {
+        get {
+            let count = plan?.scores.count ?? 0
+            var parts = planScoresRaw.split(separator: ";", omittingEmptySubsequences: false).map { Int($0) }
+            while parts.count < count { parts.append(nil) }
+            return Array(parts.prefix(count))
+        }
+        set { planScoresRaw = newValue.map { $0.map(String.init) ?? "" }.joined(separator: ";") }
+    }
 
     var lessonStatus: LessonStatus { LessonStatus(rawValue: lessonStatusRaw) ?? .notStarted }
     var isSatisfied: Bool { Progression.isSatisfied(lessonStatus, isPractice: isPractice) }
@@ -547,7 +578,48 @@ final class Habit {
     var reminder: Int = -1
     var createdAt: Date = Date.now
 
+    // Added in version 0.4
+    /// For "On set days": the weekdays, as a `Weekdays` mask.
+    var daysMask: Int = 0
+    /// For "Every 2 weeks": a day it is due. It is due every 14 days from here.
+    var anchorDate: Date?
+    /// A second reminder time, in minutes after midnight. Below zero means none.
+    var secondReminder: Int = -1
+    var notes: String = ""
+
     var frequency: HabitFrequency { HabitFrequency(rawValue: frequencyRaw) ?? .daily }
+
+    /// Whether the habit is meant to be done on this day.
+    func isDue(on day: Date) -> Bool {
+        switch frequency {
+        case .daily, .weekly: return true
+        case .days: return Weekdays.contains(daysMask, day: day)
+        case .fortnightly:
+            guard let anchorDate else { return false }
+            let gap = day.startOfDay.days(since: anchorDate.startOfDay)
+            return gap % 14 == 0
+        }
+    }
+
+    /// The next due day from today on, for habits that aren't daily.
+    func nextDue(from day: Date = .now) -> Date? {
+        let start = day.startOfDay
+        for offset in 0..<15 where isDue(on: start.adding(days: offset)) {
+            return start.adding(days: offset)
+        }
+        return nil
+    }
+
+    /// Text such as "Mon, Tue, Thu, Fri" or "Every 2 weeks, next Sun 3 Jan".
+    var scheduleText: String {
+        switch frequency {
+        case .daily: return "Daily"
+        case .weekly: return "\(weeklyTarget)× a week"
+        case .days: return Weekdays.text(daysMask)
+        case .fortnightly:
+            return "Every 2 weeks" + (nextDue().map { ", next \($0.formatted(.dateTime.weekday(.abbreviated).day().month()))" } ?? "")
+        }
+    }
 
     func count(inWeekOf day: Date) -> Int {
         let start = day.startOfWeek
@@ -584,7 +656,15 @@ final class Habit {
         var day = Date.now.startOfDay
         if !days.contains(day) { day = day.adding(days: -1) }
         var count = 0
-        while days.contains(day) {
+        var looked = 0
+        // Days the habit isn't due are skipped, so a twice-a-month habit keeps its streak.
+        while looked < 800 {
+            looked += 1
+            if !isDue(on: day) {
+                day = day.adding(days: -1)
+                continue
+            }
+            guard days.contains(day) else { break }
             count += 1
             day = day.adding(days: -1)
         }

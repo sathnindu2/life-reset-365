@@ -110,7 +110,7 @@ extension Program {
         result.lesson = lesson(lessonID, in: context)
         result.topic = TaskActions.topic(topicID, in: context)
         if result.lesson == nil, let topic = result.topic { result.lesson = topic.unit }
-        if result.lesson == nil, let subject = result.subject { result.lesson = currentLesson(subject) }
+        if result.lesson == nil, let subject = result.subject { result.lesson = suggestedLesson(subject, in: context) }
         result.type = category == .revision ? .revision : category == .pastPaper ? .pastPaper : .theory
         return result
     }
@@ -200,7 +200,7 @@ struct ProgramSummaryCard: View {
                 }
                 Bar(value: report.progress, color: Theme.purple)
                 if let active {
-                    let lesson = Program.currentLesson(active)
+                    let lesson = Program.suggestedLesson(active, in: context)
                     Label("\(active.name)\(lesson.map { ": \($0.title)" } ?? "")", systemImage: "play.circle.fill")
                         .font(.subheadline)
                         .lineLimit(2)
@@ -234,9 +234,10 @@ struct ProgramDashboardView: View {
         let states = Program.states(in: context)
         Page {
             countdown(report, counted)
+            PlanTodayCard()
+            UpkeepCard()
             stagePath(states, counted)
-            if let active = states.first(where: { $0.state == .active })?.subject { activeCard(active, counted) }
-            if let maths = states.first, maths.subject.targetDays > 0, maths.state != .completed { targetCard(maths.subject, counted) }
+            if let active = Program.activeSubject(in: context) { activeCard(active, counted) }
             weekCard(report, counted)
             plannedVsActual(counted)
             assessmentCard
@@ -246,13 +247,14 @@ struct ProgramDashboardView: View {
                 NavigationLink("Open lecture tracker") { LecturesView() }
             }
             Card {
+                NavigationLink { PlanDatesView() } label: { Label("Move dates or reset plan progress", systemImage: "calendar.badge.clock") }
                 NavigationLink { BudgetEditor() } label: { Label("Change the hour budget", systemImage: "slider.horizontal.3") }
                 NavigationLink { StudySessionsView() } label: { Label("Sessions and corrections", systemImage: "clock.arrow.circlepath") }
                 NavigationLink { AuditLogView() } label: { Label("Change history", systemImage: "list.bullet.rectangle") }
                 NavigationLink { ExamsView() } label: { Label("Past papers and mocks", systemImage: "doc.text") }
             }
         }
-        .navigationTitle("5,000-hour programme")
+        .navigationTitle("Study plan")
         .navigationDestination(for: SyllabusTopic.self) { TopicView(topic: $0) }
     }
 
@@ -273,7 +275,7 @@ struct ProgramDashboardView: View {
                     .font(.caption).foregroundStyle(Theme.secondary)
             }
             if let perDay = report.requiredPerDay {
-                Label("\(String(format: "%.1f", perDay)) hours a day from \(Date.now < start ? "1 January" : "today"): \(report.level.label.lowercased())",
+                Label("\(String(format: "%.1f", perDay)) hours a day from \(Date.now < start ? start.formatted(.dateTime.day().month(.wide)) : "today") reaches \(report.goalHours.formatted()) hours: \(report.level.label.lowercased())",
                       systemImage: report.level == .comfortable || report.level == .demanding ? "checkmark.circle" : "exclamationmark.triangle")
                     .font(.subheadline)
                     .foregroundStyle(report.level == .unrealistic ? Theme.red : report.level == .veryHigh ? Theme.amber : Theme.green)
@@ -284,7 +286,7 @@ struct ProgramDashboardView: View {
     }
 
     private func stagePath(_ states: [(subject: Subject, state: StageState)], _ counted: [FocusSession]) -> some View {
-        Card("Subjects, in order") {
+        Card("Subjects, in date order") {
             ForEach(Array(states.enumerated()), id: \.offset) { index, item in
                 let budget = Program.budget(subject: item.subject, counted)
                 NavigationLink { SubjectView(subject: item.subject) } label: {
@@ -294,12 +296,13 @@ struct ProgramDashboardView: View {
                             .foregroundStyle(item.state == .completed ? Theme.green : item.state == .active ? Theme.purple : Theme.secondary)
                             .frame(width: 28)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Stage \(index + 1): \(item.subject.name)").font(.subheadline.weight(.semibold))
+                            Text("\(index + 1). \(item.subject.name)").font(.subheadline.weight(.semibold))
+                            Text(stageDates(item.subject)).font(.caption).foregroundStyle(Theme.secondary)
                             Bar(value: budget.progress, color: item.state == .locked ? Theme.raised : Theme.purple)
-                            Text("\(String(format: "%.0f", budget.spent)) of \(String(format: "%.0f", budget.allocated)) h · \(String(format: "%.0f", budget.remaining)) h left · \(Insights.percent(Program.masteryShare(item.subject) ?? 0)) of lessons done")
+                            Text("\(String(format: "%.0f", budget.spent)) of \(String(format: "%.0f", budget.allocated)) h · \(String(format: "%.0f", budget.remaining)) h left\(item.subject.isFinalRevision ? "" : " · \(Insights.percent(Program.masteryShare(item.subject) ?? 0)) of days done")")
                                 .font(.caption).foregroundStyle(Theme.secondary)
-                            if item.state == .locked, let blocker = Program.blocker(of: item.subject, in: context) {
-                                Text("Unlocks when \(blocker) is finished").font(.caption).foregroundStyle(Theme.amber)
+                            if item.state == .locked {
+                                Text(Program.opensText(item.subject, in: context)).font(.caption).foregroundStyle(Theme.amber)
                             }
                         }
                     }
@@ -310,18 +313,27 @@ struct ProgramDashboardView: View {
         }
     }
 
+    private func stageDates(_ subject: Subject) -> String {
+        let first = Program.date(ofOffset: Program.firstOffset(of: subject), in: context)
+        if subject.isFinalRevision {
+            return "From \(first.formatted(.dateTime.day().month(.wide))) until the exam"
+        }
+        let last = Program.targetDate(subject, in: context) ?? first
+        return "\(first.formatted(.dateTime.day().month(.abbreviated))) to \(last.formatted(.dateTime.day().month(.abbreviated).year()))"
+    }
+
     private func activeCard(_ subject: Subject, _ counted: [FocusSession]) -> some View {
-        let current = Program.currentLesson(subject)
-        let next = Program.nextLesson(subject)
+        let current = Program.suggestedLesson(subject, in: context)
+        let next = current.flatMap { now in subject.lessons.first { $0.order > now.order && !$0.isSatisfied } }
         let topics = subject.topics
         return Card("Now: \(subject.name)") {
             if let current {
                 NavigationLink { LessonView(lesson: current) } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Current lesson").font(.caption).foregroundStyle(Theme.secondary)
+                        Text(current.plan != nil ? "Day to work on" : "Current lesson").font(.caption).foregroundStyle(Theme.secondary)
                         Text(current.title).font(.headline)
                         let budget = Program.budget(lesson: current, counted)
-                        Text("\(current.lessonStatus.label) · \(String(format: "%.1f", budget.spent)) of \(String(format: "%.0f", budget.allocated)) h")
+                        Text("\(PlanText.status(current.lessonStatus)) · \(String(format: "%.1f", budget.spent)) of \(String(format: "%.1f", budget.allocated)) h")
                             .font(.caption).foregroundStyle(Theme.secondary)
                     }
                 }
@@ -333,22 +345,7 @@ struct ProgramDashboardView: View {
             if !topics.isEmpty {
                 LabeledContent("Syllabus topics done", value: "\(topics.filter { $0.isCompleted }.count) of \(topics.count)")
             }
-            LabeledContent("Lessons finished", value: Insights.percent(Program.masteryShare(subject) ?? 0))
-        }
-    }
-
-    private func targetCard(_ subject: Subject, _ counted: [FocusSession]) -> some View {
-        let target = Program.targetDate(subject, in: context) ?? .now
-        let days = Program.daysFromStartOrToday(to: target, in: context)
-        let budget = Program.budget(subject: subject, counted)
-        return Card("\(subject.targetDays)-day \(subject.name) target") {
-            Text("\(max(0, days)) days left, until \(target.formatted(date: .long, time: .omitted))").font(.headline)
-            if let perDay = budget.perDay(days: days) {
-                Text("\(String(format: "%.1f", perDay)) hours a day uses the rest of its \(String(format: "%.0f", budget.allocated)) hours by then.")
-                    .secondaryText()
-            }
-            Text("The date is a target. The subject only finishes when every lesson is mastered.")
-                .font(.caption).foregroundStyle(Theme.secondary)
+            LabeledContent(subject.isFinalRevision ? "Done" : "Days done", value: Insights.percent(Program.masteryShare(subject) ?? 0))
         }
     }
 
@@ -357,7 +354,8 @@ struct ProgramDashboardView: View {
         let today = Date.now.startOfDay
         let week = Double(counted.filter { $0.start >= weekStart }.reduce(0) { $0 + $1.minutes }) / 60
         let todayHours = Double(counted.filter { $0.start >= today }.reduce(0) { $0 + $1.minutes }) / 60
-        let daily = Double(profiles.first?.studyMinutesTarget ?? 180) / 60
+        let daily = Double(Program.targetMinutes(on: today, in: context)) / 60
+        let weekTarget = (0..<7).reduce(0.0) { $0 + Double(Program.targetMinutes(on: weekStart.adding(days: $1), in: context)) / 60 }
         return Card("This week") {
             HStack {
                 VStack(alignment: .leading) {
@@ -367,10 +365,10 @@ struct ProgramDashboardView: View {
                 Spacer()
                 VStack(alignment: .trailing) {
                     Text(String(format: "%.1f h", week)).font(.title3.weight(.semibold))
-                    Text(String(format: "this week, target %.0f h", daily * 7)).font(.caption).foregroundStyle(Theme.secondary)
+                    Text(String(format: "this week, target %.0f h", weekTarget)).font(.caption).foregroundStyle(Theme.secondary)
                 }
             }
-            Bar(value: week / max(daily * 7, 1), color: Theme.blue)
+            Bar(value: week / max(weekTarget, 1), color: Theme.blue)
         }
     }
 
@@ -425,8 +423,35 @@ struct ProgramDashboardView: View {
 struct LessonRow: View {
     var lesson: SyllabusUnit
     var spentHours: Double
+    var date: Date?
 
     var body: some View {
+        if let plan = lesson.plan {
+            HStack(spacing: 12) {
+                VStack(spacing: 0) {
+                    Text(date.map { $0.formatted(.dateTime.day()) } ?? "\(plan.day)").font(.headline).monospacedDigit()
+                    Text(date.map { $0.formatted(.dateTime.month(.abbreviated)) } ?? "").font(.caption2).foregroundStyle(Theme.secondary)
+                }
+                .frame(width: 40)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(lesson.title).font(.subheadline).lineLimit(2)
+                    HStack(spacing: 8) {
+                        Text(plan.hoursLabel)
+                        if spentHours > 0 { Text("· \(String(format: "%.1f", spentHours)) h studied") }
+                        if let ok = PlanProgress.passed(plan.scores, got: lesson.planScores) { Text(ok ? "· passed" : "· below pass") }
+                    }
+                    .font(.caption).foregroundStyle(Theme.secondary)
+                }
+                Spacer()
+                StatusPill(status: lesson.lessonStatus)
+            }
+            .padding(.vertical, 3)
+        } else {
+            classicRow
+        }
+    }
+
+    private var classicRow: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(lesson.title).font(.subheadline)
@@ -471,12 +496,20 @@ struct LessonView: View {
     }
 
     var body: some View {
+        if let plan = lesson.plan {
+            PlanDayView(lesson: lesson, plan: plan)
+        } else {
+            classic
+        }
+    }
+
+    @ViewBuilder private var classic: some View {
         let counted = Program.countedSessions(in: context)
         let budget = Program.budget(lesson: lesson, counted)
         Form {
             if locked, let subject {
                 Section {
-                    Label("\(subject.name) is locked until \(Program.blocker(of: subject, in: context) ?? "the previous subject") is finished. You can look, but not log study yet.",
+                    Label("\(Program.opensText(subject, in: context)). You can look, but not log study yet.",
                           systemImage: "lock.fill")
                         .foregroundStyle(Theme.amber)
                 }
@@ -514,7 +547,7 @@ struct LessonView: View {
                 } header: {
                     Text("Syllabus topics")
                 } footer: {
-                    Text("From the official NIE syllabus.")
+                    Text("Topics you added to this lesson.")
                 }
             }
             Section("Notes") {
@@ -862,7 +895,7 @@ private struct LectureEditor: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var date = Date.now
-    @State private var subject = "Combined Mathematics"
+    @State private var subject = "Accounting"
     @State private var minutes = 120
     @State private var topic = ""
     @State private var notes = ""
@@ -872,7 +905,7 @@ private struct LectureEditor: View {
             Form {
                 DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
                 Picker("Subject", selection: $subject) {
-                    ForEach(["Combined Mathematics", "Physics", "ICT", "Other"], id: \.self) { Text($0).tag($0) }
+                    ForEach(CommercePlan.subjects + ["Other"], id: \.self) { Text($0).tag($0) }
                 }
                 DurationStepper(title: "Length", minutes: $minutes, range: 15...600, step: 15)
                 TextField("Lecture topic", text: $topic)

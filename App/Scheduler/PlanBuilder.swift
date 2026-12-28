@@ -139,13 +139,29 @@ enum PlanBuilder {
         answers.gymMinutes = profile.gymMinutes
 
         let subjects = Records.all(Subject.self, in: context).sorted { $0.order < $1.order }
-        // Subjects are studied one at a time, so all new study goes to the active stage's current lesson.
-        if let active = Program.activeSubject(in: context) {
-            let lesson = Program.currentLesson(active)
+        // The guide's day for this date, with its own hours. Outside the guides, your daily target.
+        if let lesson = Program.planLesson(on: day, in: context), let plan = lesson.plan {
+            answers.study = [StudyChoice(subject: plan.subject, minutes: Program.targetMinutes(on: day, in: context),
+                                         goal: plan.goal, lessonID: lesson.uid, lessonTitle: lesson.title)]
+        } else if let active = Program.activeSubject(in: context) {
+            let lesson = Program.suggestedLesson(active, in: context)
             let topic = lesson?.sortedTopics.first { !$0.isCompleted }
             answers.study = [StudyChoice(subject: active.name, minutes: profile.studyMinutesTarget,
                                          topicID: topic?.uid, topicTitle: topic?.title ?? "",
                                          lessonID: lesson?.uid, lessonTitle: lesson?.title ?? "")]
+        }
+        // A missed pass mark: the lost questions are redone the next morning, as the guides say.
+        let yesterday = day.startOfDay.adding(days: -1)
+        if let missed = Program.planLesson(on: yesterday, in: context), missed.lessonStatus == .needsRevision,
+           let plan = missed.plan {
+            let redo = "Redo the questions lost on Day \(plan.day)"
+            if let index = answers.study.firstIndex(where: { $0.subject == plan.subject }) {
+                answers.study[index].minutes += 30
+                answers.study[index].goal = answers.study[index].goal.isEmpty ? redo : "\(redo), then \(answers.study[index].goal)"
+            } else {
+                answers.study.append(StudyChoice(subject: plan.subject, minutes: 30, modeRaw: TaskCategory.revision.rawValue,
+                                                 goal: redo, lessonID: missed.uid, lessonTitle: missed.title))
+            }
         }
 
         let dayAfter = day.startOfDay.adding(days: 1)
