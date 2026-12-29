@@ -4,10 +4,12 @@ A personal iPhone app for A/L study, projects, business, fitness and daily habit
 
 ## Status
 
-Version 0.3. Seven sections: Home, Planner, Academics, Goals, Lifestyle, Business and Profile.
+Version 0.4. Seven sections: Home, Planner, Academics, Goals, Lifestyle, Business and Profile, in a dark purple design.
 
-- **5,000-hour programme.** Combined Mathematics (650 h), then Physics (1,250 h), then ICT (900 h), then Final Revision (2,200 h), counted from 1 January 2027. Each subject unlocks only when every lesson in the one before is finished; hours never unlock anything.
-- **Lessons.** Each has an hour budget, status (Not started to Mastered), mastery checks, assessments with retakes, practice questions, notes and history. Mastered needs theory, exercises, an assessment of 80% or more, mistakes reviewed and a follow-up at least 7 days later. Combined Mathematics and Physics topics come from the official NIE syllabus documents. ICT has lessons but no topics until its syllabus is added.
+- **Commerce stream study plan.** The three 30-day daily guides, day by day: Accounting 1 to 30 January 2027, Economics 1 February to 2 March, Business Studies 3 March to 1 April. Each day has its hours, "by tonight" goal, reading pages, memory task, questions, pass marks, short-day version and the thing to watch, word for word from the guides. After a subject's Day 30, the guide's weekly upkeep (full past papers and Paper I sets) appears.
+- **Plan days.** Tick the tasks and enter your Paper I and Paper II scores. A missed pass mark means "Redo needed": redo the lost questions next morning and carry on, as the guides say. Days are never marked done by hand. Missed two days or more: move every date forward with a reason, or reset all plan progress.
+- **5,000-hour countdown.** The 90 guide days are 373 hours; the remaining 4,627 are for revision and past papers until the exam. Only independent study counts.
+- **Care and training.** Fin & Min reminders at 5 AM and 7 PM, a derma stamp reminder every 2 weeks, and strength training on Monday, Tuesday, Thursday and Friday.
 - **Hours.** Only independent study counts. Lectures are tracked separately. Timer sessions are confirmed before saving, overlapping time isn't counted twice, and every correction or budget change is recorded.
 - Also: goals, lifestyle, business, papers and mocks, District Rank readiness, reviews, XP, achievements, the reward shop, an offline assistant, search, backup and restore, CSV export and the reset options.
 

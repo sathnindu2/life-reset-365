@@ -58,6 +58,8 @@ jobs:
             xcrun simctl launch "$DEVICE" "$BUNDLE_ID" -skipOnboarding -tab "$TAB"
             sleep 25
             xcrun simctl io "$DEVICE" screenshot "tab-$TAB.png"
+            # The Intel runner is sometimes still drawing the first frame. Wait and take it again.
+            if [ "$(stat -f%z "tab-$TAB.png")" -lt 200000 ]; then sleep 30; xcrun simctl io "$DEVICE" screenshot "tab-$TAB.png"; fi
             xcrun simctl spawn "$DEVICE" log show --last 40s --style compact \
               --predicate 'process == "LifeReset365" AND (messageType == fault OR messageType == error)' >> app-errors.log || true
             xcrun simctl spawn "$DEVICE" launchctl list | grep "$BUNDLE_ID" || { echo "Crashed on $TAB"; exit 1; }
@@ -68,6 +70,7 @@ jobs:
             xcrun simctl launch "$DEVICE" "$BUNDLE_ID" -skipOnboarding -screen "$SCREEN"
             sleep 25
             xcrun simctl io "$DEVICE" screenshot "screen-$SCREEN.png"
+            if [ "$(stat -f%z "screen-$SCREEN.png")" -lt 200000 ]; then sleep 30; xcrun simctl io "$DEVICE" screenshot "screen-$SCREEN.png"; fi
             xcrun simctl spawn "$DEVICE" log show --last 40s --style compact \
               --predicate 'process == "LifeReset365" AND (messageType == fault OR messageType == error)' >> app-errors.log || true
             xcrun simctl spawn "$DEVICE" launchctl list | grep "$BUNDLE_ID" || { echo "Crashed on $SCREEN"; exit 1; }

@@ -47,20 +47,24 @@ struct GymWeekCard: View {
         let days = (0..<7).map { start.adding(days: $0) }
         let done = Set(workouts.filter { $0.date >= start }.map { $0.date.startOfDay })
         let left = days.filter { $0 >= Date.now.startOfDay }.count
-        Card("Gym this week") {
+        Card("Strength training this week") {
             HStack(spacing: 6) {
                 ForEach(days, id: \.self) { day in
                     VStack(spacing: 4) {
                         Text(day.formatted(.dateTime.weekday(.narrow))).font(.caption2).foregroundStyle(Theme.secondary)
                         Circle()
-                            .fill(done.contains(day) ? Theme.green : Theme.raised)
+                            .fill(done.contains(day) ? Theme.green : Weekdays.contains(profile.gymWeekdays, day: day) ? Theme.purple.opacity(0.35) : Theme.raised)
                             .frame(width: 26, height: 26)
                             .overlay {
-                                if day == Date.now.startOfDay { Circle().stroke(Theme.purple, lineWidth: 2) }
+                                if day == Date.now.startOfDay { Circle().stroke(Theme.lilac, lineWidth: 2) }
                             }
+                            .accessibilityLabel("\(day.formatted(.dateTime.weekday(.wide)))\(Weekdays.contains(profile.gymWeekdays, day: day) ? ", training day" : "")\(done.contains(day) ? ", done" : "")")
                     }
                     .frame(maxWidth: .infinity)
                 }
+            }
+            if profile.gymWeekdays != 0 {
+                Text("Training days: \(Weekdays.text(profile.gymWeekdays))").font(.caption).foregroundStyle(Theme.lilac)
             }
             let count = done.count
             Text(count >= profile.gymWeeklyTarget
