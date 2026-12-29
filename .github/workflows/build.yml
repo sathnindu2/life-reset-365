@@ -12,7 +12,7 @@ jobs:
   build:
     # The Intel pool has been easier to get than Apple silicon. Both have Xcode 26.
     runs-on: macos-26-intel
-    timeout-minutes: 45
+    timeout-minutes: 80
     env:
       BUNDLE_ID: com.lifereset365.app
     steps:
