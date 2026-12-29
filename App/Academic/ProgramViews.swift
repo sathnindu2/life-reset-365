@@ -862,7 +862,7 @@ struct LecturesView: View {
                     LabeledContent("  \(name)", value: DayTime.duration(bySubject[name]?.reduce(0) { $0 + $1.minutes } ?? 0))
                 }
             } footer: {
-                Text("Lectures are tracked apart from independent study and never reduce the 5,000-hour countdown.")
+                Text("Lectures are tracked apart from independent study and never reduce the hour countdown.")
             }
             .listRowBackground(Theme.card)
             Section("Lectures") {

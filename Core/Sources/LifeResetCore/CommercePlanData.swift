@@ -41,7 +41,7 @@ public struct PlanDay: Equatable, Sendable {
 public enum CommercePlan {
     public static let subjects = ["Accounting", "Economics", "Business Studies"]
     public static let revisionName = "Revision and past papers"
-    public static let totalHourGoal = 5000.0
+    public static let totalHourGoal = 1000.0
 
     public static let days: [PlanDay] = [
         PlanDay(subject: "Accounting", day: 1, offset: 0, title: "Purpose and concepts",

@@ -4,7 +4,7 @@ import SwiftData
 
 /// Your study plan: Accounting in January, Economics in February, Business Studies in March, then revision.
 /// Days come from your three daily guides. Dates follow the plan start and any moves you make.
-/// The 5,000-hour countdown counts independent study only; hours never open a subject.
+/// The hour countdown counts independent study only; hours never open a subject.
 @MainActor
 enum Program {
     static var defaultStart: Date {

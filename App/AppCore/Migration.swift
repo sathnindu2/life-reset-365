@@ -5,17 +5,19 @@ import SwiftData
 /// Brings stored data up to date with the current version. Safe to run on every launch.
 @MainActor
 enum Migration {
-    static let configVersion = 4
+    static let configVersion = 5
     static let subjects = CommercePlan.subjects
     /// The Maths stream set up by version 0.3, replaced by the Commerce stream in 0.4.
     static let mathsStream = ["Combined Mathematics", "Physics", "ICT", "Final Revision"]
 
     static var examDate: Date {
-        Calendar.current.date(from: DateComponents(year: 2028, month: 7, day: 23)) ?? Date.now.adding(days: 365)
+        Calendar.current.date(from: DateComponents(year: 2027, month: 8, day: 1)) ?? Date.now.adding(days: 210)
     }
 
     static func run(in context: ModelContext) {
         let profile = Records.profile(in: context)
+        // An existing countdown from version 0.3 or 0.4, so a change to it can be recorded.
+        let earlierGoal = profile.configVersion >= 3 ? profile.studyHourGoal : nil
         if profile.configVersion < 2 {
             applyPersonalConfiguration(profile, in: context)
             profile.configVersion = 2
@@ -29,6 +31,10 @@ enum Migration {
         if profile.configVersion < 4 {
             switchToCommerce(profile, in: context)
             profile.configVersion = 4
+        }
+        if profile.configVersion < 5 {
+            fitExamIn2027(profile, earlierGoal: earlierGoal, in: context)
+            profile.configVersion = 5
         }
         for habit in Records.all(Habit.self, in: context) where habit.uid == nil {
             habit.uid = UUID()
@@ -72,6 +78,49 @@ enum Migration {
                                                              with: "Accounting, Economics and Business Studies")
         }
         addCareHabits(in: context)
+    }
+
+    /// You said the exam is around August 2027 and asked for a countdown that fits about 5 hours a day.
+    /// The exam date moves only if it was still the old 23 July 2028; set the exact date in Profile.
+    private static func fitExamIn2027(_ profile: UserProfile, earlierGoal: Int?, in context: ModelContext) {
+        let oldExam = Calendar.current.date(from: DateComponents(year: 2028, month: 7, day: 23))?.startOfDay
+        if profile.examDate == nil || profile.examDate?.startOfDay == oldExam { profile.examDate = examDate }
+        let before = earlierGoal ?? 0
+        profile.studyHourGoal = Int(CommercePlan.totalHourGoal)
+        Program.install(in: context)
+        let after = Int(Program.budgetHours(in: context).rounded())
+        if before > 0 && before != after {
+            Program.audit("Hour budget changed",
+                          "\(before.formatted()) h to \(after.formatted()) h. The 90 guide days keep their hours; revision gets the rest.",
+                          reason: "You asked for a countdown that fits an A/L exam around August 2027, at about 5 hours a day.",
+                          in: context)
+        }
+        for goal in Records.all(LongTermGoal.self, in: context) where goal.title.hasPrefix("A/L") {
+            if goal.targetDate.startOfDay == oldExam, let exam = profile.examDate { goal.targetDate = exam }
+            // Steps nobody has ticked yet are rebuilt for the shorter timeline.
+            if !goal.milestones.contains(where: { $0.isDone }) {
+                for milestone in goal.milestones { context.delete(milestone) }
+                addAcademicSteps(to: goal, exam: goal.targetDate, in: context)
+            }
+        }
+        try? context.save()
+    }
+
+    /// The guides' three finish dates, then weekly papers and final revision before the exam.
+    static func addAcademicSteps(to goal: LongTermGoal, exam: Date, in context: ModelContext) {
+        var steps: [(String, MilestoneLevel, Date)] = []
+        for subject in CommercePlan.subjects {
+            if let last = CommercePlan.lastOffset(of: subject) {
+                steps.append(("\(subject): all 30 guide days done", .month, Program.date(ofOffset: last, in: context)))
+            }
+        }
+        steps.append(("A full past paper every week in each subject", .month, exam.adding(days: -21)))
+        steps.append(("Final revision of every weak topic", .month, exam.adding(days: -3)))
+        for (index, step) in steps.enumerated() where step.2 < exam {
+            let milestone = GoalMilestone(title: step.0, level: step.1, due: step.2, minutes: 60, order: index)
+            context.insert(milestone)
+            milestone.goal = goal
+        }
     }
 
     /// Fin & Min at 5 AM and 7 PM every day, and the derma stamp every 2 weeks. Added once; edit or delete them freely.
@@ -149,31 +198,13 @@ enum Migration {
         let profile = Records.profile(in: context)
         let today = Date.now.startOfDay
 
-        if let exam = profile.examDate, exam > today.adding(days: 60), let deadline = profile.syllabusDeadline {
+        if let exam = profile.examDate, exam > today.adding(days: 60) {
             let goal = LongTermGoal(title: "A/L: work towards a \(profile.ambition)", category: .academic, targetDate: exam)
             goal.details = "Accounting, Economics and Business Studies. Your three 30-day guides from January to March 2027, then weekly past papers and weak topics until the exam."
             goal.priorityRaw = PriorityLevel.critical.rawValue
             goal.startDate = today
             context.insert(goal)
-            var steps: [(String, MilestoneLevel, Date)] = []
-            let syllabusEnd = max(deadline, today.adding(days: 30))
-            let span = syllabusEnd.days(since: today)
-            let quarters = max(1, span / 91)
-            for quarter in 1...quarters {
-                let due = quarter == quarters ? syllabusEnd : today.adding(days: span * quarter / quarters)
-                let share = Int((Double(quarter) / Double(quarters) * 100).rounded())
-                steps.append((quarter == quarters ? "Whole syllabus covered in all three subjects"
-                              : "About \(share)% of the remaining syllabus covered", .quarter, due))
-            }
-            let papersEnd = min(exam.adding(days: -60), syllabusEnd.adding(days: 90))
-            steps.append(("At least 10 timed past papers per subject", .quarter, papersEnd))
-            steps.append(("Weekly full mock exams, weak topics fixed after each", .month, exam.adding(days: -21)))
-            steps.append(("Final revision of every weak topic", .month, exam.adding(days: -3)))
-            for (index, step) in steps.enumerated() {
-                let milestone = GoalMilestone(title: step.0, level: step.1, due: step.2, minutes: 60, order: index)
-                context.insert(milestone)
-                milestone.goal = goal
-            }
+            addAcademicSteps(to: goal, exam: exam, in: context)
         }
 
         let yearEnd = today.adding(days: profile.challengeDays)

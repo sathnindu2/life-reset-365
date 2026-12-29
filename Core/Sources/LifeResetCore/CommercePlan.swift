@@ -27,7 +27,8 @@ public extension CommercePlan {
     /// The day after the last plan day: 2 April 2027 before any moves.
     static var revisionOffset: Int { (days.map { $0.offset }.max() ?? 0) + 1 }
 
-    /// Hours left for revision after the three 30-day plans, keeping the 5,000-hour total.
+    /// Hours left for revision after the three 30-day plans, keeping the total.
+    /// 1,000 hours fits an exam around August 2027 at about 5 hours a day.
     static var revisionHours: Double { totalHourGoal - Double(planMinutes) / 60 }
 
     /// From the "After Day 30" advice in each guide.

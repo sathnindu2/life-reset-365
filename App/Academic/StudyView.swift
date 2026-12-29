@@ -551,7 +551,7 @@ struct AcademicTools: View {
             NavigationLink { StudyHoursView() } label: { Label("Hours by subject and week", systemImage: "chart.bar") }
             NavigationLink { ExamsView() } label: { Label("Past papers and mock exams", systemImage: "doc.text.fill") }
             NavigationLink { ReadinessView() } label: { Label("District Rank readiness", systemImage: "chart.line.uptrend.xyaxis") }
-            NavigationLink { ProgramDashboardView() } label: { Label("5,000-hour programme", systemImage: "hourglass.bottomhalf.filled") }
+            NavigationLink { ProgramDashboardView() } label: { Label("Study plan and hour countdown", systemImage: "hourglass.bottomhalf.filled") }
             NavigationLink { LecturesView() } label: { Label("Lectures", systemImage: "person.wave.2") }
             NavigationLink { StudySessionsView() } label: { Label("Sessions and corrections", systemImage: "clock.arrow.circlepath") }
         }

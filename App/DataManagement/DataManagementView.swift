@@ -115,7 +115,7 @@ enum ResetCategory: String, CaseIterable, Identifiable {
         switch self {
         case .challenge: return "Day 1 starts today. Life Score history and the streak start again."
         case .academic: return "Plan day ticks, scores and statuses, moved dates, weekly upkeep, mastery checks, assessments, papers and mocks. The 90 days, budgets and topics stay."
-        case .studyHours: return "All study sessions and lectures, so the 5,000-hour countdown starts again."
+        case .studyHours: return "All study sessions and lectures, so the hour countdown starts again."
         case .habits: return "Completions and streaks. The habits themselves stay."
         case .dailyPlans: return "Timetables, planned tasks and evening reviews."
         case .fitness: return "Workouts and their exercises."

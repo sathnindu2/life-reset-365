@@ -93,7 +93,7 @@ struct PeriodReviewView: View {
         Form {
             Section("Study") {
                 LabeledContent("Hours", value: String(format: "%.1f", Double(stats.studyMinutes) / 60))
-                LabeledContent("Counted towards 5,000", value: String(format: "%.1f h", Double(stats.countedMinutes) / 60))
+                LabeledContent("Counted towards the countdown", value: String(format: "%.1f h", Double(stats.countedMinutes) / 60))
                 LabeledContent("Lectures (not counted)", value: DayTime.duration(stats.lectureMinutes))
                 LabeledContent("Lessons mastered", value: "\(stats.lessonsMastered)")
                 LabeledContent("Lesson assessments", value: stats.assessments == 0 ? "None" : "\(stats.assessments), average \(Int(stats.assessmentAverage.rounded()))%")

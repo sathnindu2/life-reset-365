@@ -82,7 +82,7 @@ private struct WelcomeStep: View {
                     .secondaryText()
             }
             Section {
-                Label("Your setup is filled in: Commerce stream (Accounting, Economics, Business Studies) with your 30-day guides from 1 January 2027, the exam on 23 July 2028, a \(profile.ambition), a \(profile.studyHourGoal.formatted())-hour study countdown, strength training on \(Weekdays.text(profile.gymWeekdays)), Fin & Min reminders at 5 AM and 7 PM, and the derma stamp every 2 weeks. Change anything here or later in Profile.",
+                Label("Your setup is filled in: Commerce stream (Accounting, Economics, Business Studies) with your 30-day guides from 1 January 2027, the exam on \(profile.examDate?.formatted(date: .long, time: .omitted) ?? "not set"), a \(profile.ambition), a \(profile.studyHourGoal.formatted())-hour study countdown, strength training on \(Weekdays.text(profile.gymWeekdays)), Fin & Min reminders at 5 AM and 7 PM, and the derma stamp every 2 weeks. Change anything here or later in Profile.",
                       systemImage: "checkmark.seal")
                     .font(.footnote)
             }
